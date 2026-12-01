@@ -1,118 +1,130 @@
 package fop;
 
-import java.io.*;
+import java.io.IOException;
+import java.io.BufferedReader;
+import java.io.FileWriter;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.util.Scanner;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class AIHelper {
-    private String apiKey;
-    private String model;
-
-    private void loadConfig() throws AIServiceException {
-        File configFile = new File("config.txt");
-        if (!configFile.exists()) {
-            throw new AIServiceException("AI Offline: config.txt not found.");
-        }
-        apiKey = "";
-        model = "gemini-3.5-flash-lite";
-
-        try (Scanner scanner = new Scanner(configFile)) {
-            while (scanner.hasNextLine()) {
-                String line = scanner.nextLine().trim();
-                if (line.startsWith("API_KEY=")) {
-                    apiKey = line.substring("API_KEY=".length()).trim();
-                } else if (line.startsWith("MODEL=")) {
-                    model = line.substring("MODEL=".length()).trim();
-                }
-            }
-        } catch (IOException e) {
-            throw new AIServiceException("AI Offline: Could not read config.txt.");
-        }
-
-        if (apiKey.isEmpty() || apiKey.equals("PASTE_YOUR_GEMINI_API_KEY_HERE")) {
-            throw new AIServiceException("AI Offline: Valid Gemini API_KEY missing in config.txt.");
-        }
-    }
+    private static final Path CONFIG = Path.of("config.txt");
+    private static final String JSON_STRING = "\"(?:[^\"\\\\]++|\\\\.)*+\"";
+    private static final Pattern PART = Pattern.compile("\\{(?:[^{}\"]++|" + JSON_STRING + ")*+\\}", Pattern.DOTALL);
+    private static final Pattern REPLY = Pattern.compile("\"text\"\\s*:\\s*(" + JSON_STRING + ")", Pattern.DOTALL);
+    private static final Pattern THOUGHT = Pattern.compile("\"thought\"\\s*:\\s*true");
+    private static final Pattern ESCAPE = Pattern.compile("\\\\(?:u([0-9a-fA-F]{4})|([\"\\\\/bfnrt]))");
 
     public String ask(String prompt) throws AIServiceException {
-        loadConfig();
+        return ask(prompt, null);
+    }
+
+    public String ask(String prompt, byte[] pdf) throws AIServiceException {
+        String key = System.getenv("GEMINI_API_KEY");
+        String model = "gemini-3.5-flash-lite";
         try {
-            String endpoint = "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
-                    + model + ":generateContent?key=" + apiKey;
-            URL url = new URL(endpoint);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(20000);
-            conn.setDoOutput(true);
-
-            String safePrompt = escapeJson(prompt);
-            String jsonBody = "{\"contents\":[{\"parts\":[{\"text\":\"" + safePrompt + "\"}]}]}";
-
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
-            }
-
-            int status = conn.getResponseCode();
-            if (status != 200) {
-                throw new AIServiceException("Gemini API returned HTTP status: " + status);
-            }
-
-            StringBuilder response = new StringBuilder();
-            try (Scanner sc = new Scanner(conn.getInputStream(), StandardCharsets.UTF_8.name())) {
-                while (sc.hasNextLine()) {
-                    response.append(sc.nextLine());
+            if (Files.exists(CONFIG)) {
+                for (String line : Files.readString(CONFIG).split("\\R")) {
+                    if (line.startsWith("MODEL=")) model = line.substring(6).trim();
+                    if ((key == null || key.isBlank()) && line.startsWith("API_KEY=")) {
+                        key = line.substring(8).trim();
+                    }
                 }
             }
-
-            String reply = parseReplyFromJson(response.toString());
-            logToFile(prompt, reply);
+            if (key == null || key.isBlank() || key.equals("PASTE_YOUR_GEMINI_API_KEY_HERE")) {
+                throw new AIServiceException("Gemini is offline. Set GEMINI_API_KEY or configure config.txt on the server.");
+            }
+            if (!model.matches("[a-zA-Z0-9._-]+")) {
+                throw new AIServiceException("The Gemini model name in config.txt is invalid.");
+            }
+            String attachment = pdf == null ? "" : ",{\"inline_data\":{\"mime_type\":\"application/pdf\",\"data\":\""
+                    + Base64.getEncoder().encodeToString(pdf) + "\"}}";
+            String body = "{\"contents\":[{\"parts\":[{\"text\":" + quote(prompt) + "}" + attachment + "]}]}";
+            URL endpoint = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
+                    + model + ":generateContent");
+            HttpURLConnection connection = (HttpURLConnection) endpoint.openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(60000);
+            connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            connection.setRequestProperty("x-goog-api-key", key);
+            connection.setDoOutput(true);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                connection.disconnect();
+                throw new AIServiceException("Gemini returned HTTP " + status
+                        + ". Check the model, key permissions, or quota.");
+            }
+            StringBuilder response = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    connection.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) response.append(line);
+            } finally {
+                connection.disconnect();
+            }
+            Matcher parts = PART.matcher(response.toString());
+            StringBuilder text = new StringBuilder();
+            while (parts.find()) {
+                String part = parts.group();
+                Matcher reply = REPLY.matcher(part);
+                if (THOUGHT.matcher(part).find() || !reply.find()) continue;
+                String value = reply.group(1);
+                text.append(ESCAPE.matcher(value.substring(1, value.length() - 1))
+                        .replaceAll(match -> Matcher.quoteReplacement(match.group(1) != null
+                                ? String.valueOf((char) Integer.parseInt(match.group(1), 16))
+                                : decodeEscape(match.group(2).charAt(0)))));
+            }
+            if (text.toString().isBlank()) throw new AIServiceException("Gemini returned no answer. Try different material.");
+            String reply = text.toString();
+            logReply(prompt, reply);
             return reply;
-
-        } catch (AIServiceException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new AIServiceException("AI Service unavailable: " + e.getMessage());
+        } catch (IOException | IllegalArgumentException e) {
+            throw new AIServiceException("Could not reach Gemini or read its configuration. Check the server setup.");
         }
     }
 
-    private String parseReplyFromJson(String json) throws AIServiceException {
-        String marker = "\"text\":";
-        int markerIndex = json.indexOf(marker);
-        if (markerIndex == -1) {
-            throw new AIServiceException("AI Response Error: 'text' field not found.");
+    private void logReply(String prompt, String reply) {
+        try (java.io.PrintWriter log = new java.io.PrintWriter(
+                new FileWriter("ai_log.txt", java.nio.charset.StandardCharsets.UTF_8, true))) {
+            log.println("=== AI REPLY ===");
+            log.println("PROMPT: " + prompt);
+            log.println("REPLY:");
+            log.println(reply);
+            log.println();
+        } catch (IOException e) {
+            System.err.println("Could not write ai_log.txt: " + e.getMessage());
         }
-        int startQuote = json.indexOf("\"", markerIndex + marker.length());
-        if (startQuote == -1) {
-            throw new AIServiceException("AI Response Error: Malformed JSON.");
-        }
-        int contentStart = startQuote + 1;
-        int endQuote = contentStart;
-        while (endQuote < json.length()) {
-            char c = json.charAt(endQuote);
-            if (c == '"' && json.charAt(endQuote - 1) != '\\') break;
-            endQuote++;
-        }
-        String rawText = json.substring(contentStart, endQuote);
-        return rawText.replace("\\n", "\n").replace("\\r", "")
-                      .replace("\\\"", "\"").replace("\\\\", "\\");
     }
 
-    private String escapeJson(String text) {
-        return text.replace("\\", "\\\\").replace("\"", "\\\"")
-                   .replace("\n", "\\n").replace("\r", "");
+    private static String decodeEscape(char escape) {
+        return switch (escape) {
+            case 'b' -> "\b";
+            case 'f' -> "\f";
+            case 'n' -> "\n";
+            case 'r' -> "\r";
+            case 't' -> "\t";
+            default -> String.valueOf(escape);
+        };
     }
 
-    private void logToFile(String prompt, String reply) {
-        try (PrintWriter out = new PrintWriter(new FileWriter("ai_log.txt", true))) {
-            out.println("=== GEMINI AI LOG ===");
-            out.println("PROMPT: " + prompt);
-            out.println("REPLY:\n" + reply);
-            out.println("=====================\n");
-        } catch (IOException ignored) {
+    static String quote(String value) {
+        StringBuilder result = new StringBuilder("\"");
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '\\' || c == '"') result.append('\\').append(c);
+            else if (c < 32) result.append(String.format("\\u%04x", (int) c));
+            else result.append(c);
         }
+        return result.append('"').toString();
     }
 }

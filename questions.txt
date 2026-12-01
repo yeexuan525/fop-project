@@ -1,1 +1,6 @@
-
+MCQ|Q001|Java basics|Which keyword declares a class in Java?|method|class|object|new|B
+FILL|Q002|Java basics|The primitive type _____ stores true or false.|boolean
+MCQ|Q003|Java basics|Which index accesses the first element of a Java array?|0|1|-1|The array length|A
+MCQ|Q004|Java OOP|Which keyword declares that a class inherits from another class?|implements|extends|inherits|super|B
+FILL|Q005|Java OOP|The keyword _____ can call the superclass constructor.|super
+MCQ|Q006|Java OOP|Which feature lets a superclass reference call a subclass override at runtime?|Encapsulation|Method overloading|Dynamic dispatch|Constructor chaining|C

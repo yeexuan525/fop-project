@@ -2,6 +2,10 @@ package fop;
 
 import java.io.*;
 import java.util.Scanner;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 public class FileManager {
     private static final String USERS_FILE = "users.txt";
@@ -24,7 +28,7 @@ public class FileManager {
     private void loadUsers(QuizManager manager) {
         File file = new File(USERS_FILE);
         if (!file.exists()) return;
-        try (Scanner sc = new Scanner(file)) {
+        try (Scanner sc = new Scanner(file, StandardCharsets.UTF_8)) {
             while (sc.hasNextLine()) {
                 String line = sc.nextLine().trim();
                 if (line.isEmpty()) continue;
@@ -41,7 +45,7 @@ public class FileManager {
     private void loadQuestions(QuizManager manager) {
         File file = new File(QUESTIONS_FILE);
         if (!file.exists()) return;
-        try (Scanner sc = new Scanner(file)) {
+        try (Scanner sc = new Scanner(file, StandardCharsets.UTF_8)) {
             while (sc.hasNextLine()) {
                 String line = sc.nextLine().trim();
                 if (line.isEmpty()) continue;
@@ -61,14 +65,13 @@ public class FileManager {
     private void loadAttempts(QuizManager manager) {
         File file = new File(RESULTS_FILE);
         if (!file.exists()) return;
-        try (Scanner sc = new Scanner(file)) {
+        try (Scanner sc = new Scanner(file, StandardCharsets.UTF_8)) {
             while (sc.hasNextLine()) {
                 String line = sc.nextLine().trim();
                 if (line.isEmpty()) continue;
                 String[] parts = line.split("\\|", -1);
                 if (parts.length >= 5) {
-                    manager.addAttempt(new QuizAttempt(parts[0], parts[1], parts[2],
-                            Integer.parseInt(parts[3]), Integer.parseInt(parts[4])));
+                    manager.addAttempt(QuizAttempt.fromFile(line));
                 }
             }
         } catch (Exception e) {
@@ -77,37 +80,65 @@ public class FileManager {
     }
 
     public void saveUsers(QuizManager manager) {
-        try (PrintWriter out = new PrintWriter(new FileWriter(USERS_FILE))) {
-            for (int i = 0; i < manager.getUserCount(); i++) {
-                out.println(manager.getUsers()[i].toFileString());
-            }
+        try {
+            writeUsers(manager);
         } catch (IOException e) {
             System.err.println("Error saving users: " + e.getMessage());
         }
     }
 
     public void saveQuestions(QuizManager manager) {
-        try (PrintWriter out = new PrintWriter(new FileWriter(QUESTIONS_FILE))) {
-            for (int i = 0; i < manager.getQuestionCount(); i++) {
-                out.println(manager.getQuestions()[i].toFileString());
-            }
+        try {
+            writeQuestions(manager);
         } catch (IOException e) {
             System.err.println("Error saving questions: " + e.getMessage());
         }
     }
 
     public void saveAttempts(QuizManager manager) {
-        try (PrintWriter out = new PrintWriter(new FileWriter(RESULTS_FILE))) {
-            for (int i = 0; i < manager.getAttemptCount(); i++) {
-                out.println(manager.getAttempts()[i].toFileString());
-            }
+        try {
+            writeAttempts(manager, null);
         } catch (IOException e) {
-            System.err.println("Error saving attempts: " + e.getMessage());
+            System.err.println("Error saving results: " + e.getMessage());
+        }
+    }
+
+    public void writeUsers(QuizManager manager) throws IOException {
+        writeLines(USERS_FILE, manager.getUserCount(), i -> manager.getUsers()[i].toFileString());
+    }
+
+    public void writeQuestions(QuizManager manager) throws IOException {
+        writeLines(QUESTIONS_FILE, manager.getQuestionCount(), i -> manager.getQuestions()[i].toFileString());
+    }
+
+    public void recordAttempt(QuizManager manager, QuizAttempt attempt) throws IOException {
+        writeAttempts(manager, attempt);
+        manager.addAttempt(attempt);
+    }
+
+    private void writeAttempts(QuizManager manager, QuizAttempt extra) throws IOException {
+        int count = manager.getAttemptCount();
+        writeLines(RESULTS_FILE, count + (extra == null ? 0 : 1),
+                i -> i < count ? manager.getAttempts()[i].toFileString() : extra.toFileString());
+    }
+
+    private void writeLines(String file, int count, java.util.function.IntFunction<String> line) throws IOException {
+        Path temporary = Files.createTempFile(Path.of("."), file + "-", ".tmp");
+        try {
+            try (BufferedWriter writer = Files.newBufferedWriter(temporary)) {
+                for (int i = 0; i < count; i++) {
+                    writer.write(line.apply(i));
+                    writer.newLine();
+                }
+            }
+            Files.move(temporary, Path.of(file), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
 
     public String exportStudyReport(QuizManager manager, String userId) throws IOException {
-        try (PrintWriter out = new PrintWriter(new FileWriter(REPORT_FILE))) {
+        try (PrintWriter out = new PrintWriter(new FileWriter(REPORT_FILE, StandardCharsets.UTF_8))) {
             out.println("=== PERSONAL STUDY PROGRESS REPORT ===");
             out.println("User ID: " + userId);
             out.println("Total Questions in Bank: " + manager.getQuestionCount());

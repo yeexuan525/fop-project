@@ -33,7 +33,7 @@ public class ConsoleApp {
                     System.out.print("Password: ");
                     String pw = scanner.nextLine();
                     currentUser = manager.signUp(id, name, pw);
-                    fileManager.saveUsers(manager);
+                    fileManager.writeUsers(manager);
                     System.out.println("Account created!");
                 } else if (authChoice.equals("3")) {
                     scanner.close();
@@ -43,6 +43,8 @@ public class ConsoleApp {
                 }
             } catch (InvalidQuizInputException e) {
                 System.out.println("Error: " + e.getMessage());
+            } catch (java.io.IOException e) {
+                System.out.println("[File Error]: Could not save the account. " + e.getMessage());
             }
         }
 
@@ -73,7 +75,7 @@ public class ConsoleApp {
                         slides.append(line).append("\n");
                     }
                     int count = manager.generateQuestionsFromSlides(topic, slides.toString(), numQuestions, aiHelper);
-                    fileManager.saveQuestions(manager);
+                    fileManager.writeQuestions(manager);
                     System.out.println("Success! Gemini generated and saved " + count + " questions.");
 
                 } else if (choice.equals("2")) {
@@ -112,9 +114,8 @@ public class ConsoleApp {
                             }
                         }
                     }
-                    manager.addAttempt(new QuizAttempt(
+                    fileManager.recordAttempt(manager, new QuizAttempt(
                         manager.generateNextAttemptId(), currentUser.getUserId(), topic, earnedMarks, totalMarks));
-                    fileManager.saveAttempts(manager);
                     System.out.println("\nQuiz Finished! Total Marks: " + earnedMarks + " / " + totalMarks);
 
                 } else if (choice.equals("3")) {
@@ -125,9 +126,15 @@ public class ConsoleApp {
                     System.out.print("Enter Question ID to delete (or press Enter to skip): ");
                     String delId = scanner.nextLine().trim();
                     if (!delId.isEmpty()) {
+                        Question[] previous = java.util.Arrays.copyOf(manager.getQuestions(), manager.getQuestionCount());
                         manager.deleteQuestion(delId);
-                        fileManager.saveQuestions(manager);
-                        System.out.println("Deleted " + delId);
+                        try {
+                            fileManager.writeQuestions(manager);
+                            System.out.println("Deleted " + delId);
+                        } catch (java.io.IOException e) {
+                            manager.restoreQuestions(previous);
+                            throw e;
+                        }
                     }
 
                 } else if (choice.equals("4")) {
@@ -147,8 +154,8 @@ public class ConsoleApp {
                 System.out.println("[AI Service Offline Fallback]: " + e.getMessage());
             } catch (InvalidQuizInputException e) {
                 System.out.println("[Input Error]: " + e.getMessage());
-            } catch (Exception e) {
-                System.out.println("[System Error]: " + e.getMessage());
+            } catch (java.io.IOException e) {
+                System.out.println("[File Error]: Could not save project data. " + e.getMessage());
             }
         }
         scanner.close();

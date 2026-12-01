@@ -1,89 +1,186 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Smart Slide-to-Quiz Tutor</title>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b32">
+  <title>Study Tutor | Student workspace</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
 </head>
 <body>
-  <!-- LOGIN & SIGN UP SCREEN -->
-  <div id="authBox" class="card">
-    <h2>Smart Slide-to-Quiz Study Tutor</h2>
-    <div class="row">
-      <div class="col">
-        <h3>Login</h3>
-        <input id="loginId" placeholder="User ID (e.g. U001)">
-        <input id="loginPw" type="password" placeholder="Password (e.g. 1234)">
-        <button onclick="login()">Login</button>
-      </div>
-      <div class="col">
-        <h3>Sign Up</h3>
-        <input id="regId" placeholder="Choose User ID (e.g. U002)">
-        <input id="regName" placeholder="Your Name">
-        <input id="regPw" type="password" placeholder="Choose Password">
-        <button class="secondary" onclick="signUp()">Create Account</button>
-      </div>
-    </div>
-    <p id="authMsg" style="color:#dc2626;"></p>
-  </div>
-
-  <!-- MAIN APP SCREEN -->
-  <div id="appBox" class="hidden">
-    <div class="card topbar">
-      <h3 id="welcomeHeader" style="margin:0;"></h3>
+  <main id="auth" class="auth">
+    <section class="auth-intro">
+      <div class="brand"><span class="brand-symbol" aria-hidden="true">✦</span> Study Tutor</div>
       <div>
-        <button class="secondary" onclick="exportReport()">Export Report</button>
-        <button class="danger" onclick="logout()">Logout</button>
+        <h1>Make your next study session count.</h1>
+        <p>Turn class materials into quizzes, see where you need practice, and go into your exam with a plan.</p>
       </div>
-    </div>
+      <div class="auth-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    </section>
+    <section class="auth-main">
+      <div class="auth-content">
+        <div class="auth-tabs" aria-label="Account options">
+          <button type="button" data-auth="login" aria-pressed="true">Sign in</button>
+          <button type="button" data-auth="signup" aria-pressed="false">Create account</button>
+        </div>
+        <h2 id="auth-title">Welcome back</h2>
+        <p id="auth-description" class="muted">Sign in to your study workspace.</p>
+        <form id="auth-form">
+          <label id="name-label" hidden>Display name <input name="name" autocomplete="name" maxlength="100"></label>
+          <label><span id="account-label">Email or existing user ID</span>
+            <input name="id" autocomplete="username" maxlength="150" required>
+          </label>
+          <label>Password <input name="pw" type="password" autocomplete="current-password" maxlength="128" required></label>
+          <button class="primary" id="auth-submit">Sign in</button>
+          <p id="auth-status" class="status" role="status"></p>
+        </form>
+      </div>
+    </section>
+  </main>
 
-    <!-- 1. GENERATE QUIZ FROM SLIDES -->
-    <div class="card">
-      <h3>1. Generate Questions from Lecture Slides (Gemini AI)</h3>
-      <input id="slideTopic" placeholder="Topic Name (e.g. Java OOP)">
-      <div class="card">
-  <h3>1. Generate Questions from Lecture Slides (Gemini AI)</h3>
-  <div class="row">
-    <div class="col"><input id="slideTopic" placeholder="Topic Name (e.g. Java OOP)"></div>
-    <div class="col"><input id="slideCount" type="number" value="5" min="1" max="20" placeholder="How many questions? (1-20)"></div>
+  <div id="workspace" class="workspace" hidden>
+    <aside class="sidebar">
+      <a class="brand" href="#dashboard"><span class="brand-symbol" aria-hidden="true">✦</span> Study Tutor</a>
+      <nav aria-label="Study workspace">
+        <a href="#dashboard" data-page="dashboard"><span aria-hidden="true">▦</span> Overview</a>
+        <a href="#materials" data-page="materials"><span aria-hidden="true">▤</span> Materials</a>
+        <a href="#practice" data-page="practice"><span aria-hidden="true">▷</span> Practice</a>
+        <a href="#history" data-page="history"><span aria-hidden="true">◷</span> History</a>
+        <a href="#mistakes" data-page="mistakes"><span aria-hidden="true">▣</span> Mistake notebook</a>
+        <a href="#tutor" data-page="tutor"><span aria-hidden="true">✧</span> AI tutor</a>
+      </nav>
+      <div class="profile">
+        <div id="avatar" class="avatar" aria-hidden="true"></div>
+        <div><strong id="profile-name"></strong><button id="signout" class="link-button">Sign out</button></div>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <header class="topbar">
+        <span id="page-name">Overview</span>
+        <a class="button ghost" href="/api/report" download>Export study report</a>
+      </header>
+      <p id="app-status" class="status" role="status"></p>
+
+      <section id="dashboard" class="view">
+        <header class="page-heading"><h1 id="greeting">Your study dashboard</h1><p>Plan your next session and track your progress by topic.</p></header>
+        <div class="hero">
+          <div>
+            <h2 id="focus-title">Ready for your next exam?</h2>
+            <p id="focus-copy">Take a practice quiz to see which topics to revise first.</p>
+            <button id="quick-review" class="primary">Start quick review</button>
+          </div>
+          <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span>✦</span></div>
+        </div>
+        <div class="metrics">
+          <article class="card metric"><span>Completed quizzes</span><strong id="metric-attempts">0</strong></article>
+          <article class="card metric"><span>Marks earned</span><strong id="metric-accuracy">—</strong></article>
+          <article class="card metric"><span>Topics practiced</span><strong id="metric-topics">0</strong></article>
+        </div>
+        <div class="dashboard-grid">
+          <article class="card">
+            <h2>Knowledge heatmap</h2>
+            <p class="muted">Your share of available marks across attempts in each topic.</p>
+            <div id="heatmap" class="heatmap"></div>
+            <div class="legend"><span class="low">Below 60%</span><span class="medium">60–79%</span><span class="high">80% and above</span></div>
+          </article>
+          <article class="card">
+            <h2>Revision plan</h2>
+            <div id="recommendations" class="list"></div>
+          </article>
+        </div>
+        <article class="card">
+          <h2>Achievements</h2>
+          <div id="achievements" class="achievements"></div>
+        </article>
+      </section>
+
+      <section id="materials" class="view" hidden>
+        <header class="page-heading"><h1>Learning materials</h1><p>Build a quiz from lecture slides, readings, or your own notes.</p></header>
+        <article class="card">
+          <h2>Create a quiz</h2>
+          <form id="generate-form">
+            <div class="form-grid">
+              <label>Topic <input name="topic" placeholder="e.g. Java inheritance" maxlength="100" required></label>
+              <label>Questions <input name="count" type="number" value="5" min="1" max="20" required></label>
+            </div>
+            <label class="file-drop">Choose a learning file
+              <span class="muted">PDF, Word (.docx), PowerPoint (.pptx), or TXT · up to 10 MB</span>
+              <input name="material" type="file" accept=".pdf,.docx,.pptx,.txt">
+            </label>
+            <label>Or paste your notes <textarea name="notes" rows="5" maxlength="150000" placeholder="Paste your learning material here"></textarea></label>
+            <p class="muted">Generation sends the PDF or extracted text to Gemini. Generated questions are saved in the shared question bank.</p>
+            <button class="primary">Generate quiz</button>
+            <p id="generate-status" class="status" role="status"></p>
+            <a id="generated-link" href="#practice" hidden>Practice this topic</a>
+          </form>
+        </article>
+        <article class="card">
+          <h2>Question bank</h2>
+          <p class="muted">Browse questions by topic and remove questions by ID.</p>
+          <form id="delete-form" class="inline">
+            <label>Question ID <input name="id" placeholder="e.g. Q007" required></label>
+            <button class="button danger">Delete question</button>
+          </form>
+          <p id="bank-status" class="status" role="status"></p>
+          <div id="bank" class="list bank-list"></div>
+        </article>
+      </section>
+
+      <section id="practice" class="view" hidden>
+        <header class="page-heading"><h1>Practice quiz</h1><p>Practice at your pace or use a timer to prepare for exam conditions.</p></header>
+        <article class="card">
+          <form id="practice-form">
+            <div class="form-grid">
+              <label>Topic <select name="topic" required></select></label>
+              <label>Mode <select name="seconds"><option value="0">Untimed</option><option value="300">Timed · 5 minutes</option><option value="600">Timed · 10 minutes</option><option value="900">Timed · 15 minutes</option></select></label>
+            </div>
+            <button class="primary" id="start-practice">Start quiz</button>
+            <p id="practice-status" class="status" role="status"></p>
+          </form>
+        </article>
+        <article class="card quiz-card" id="quiz-card" hidden>
+          <div class="quiz-meta"><span id="quiz-step"></span><strong id="quiz-timer"></strong></div>
+          <progress id="quiz-progress"></progress>
+          <h2 id="quiz-question" tabindex="-1"></h2>
+          <form id="answer-form">
+            <fieldset id="quiz-options"><legend class="visually-hidden">Choose your answer</legend></fieldset>
+            <label id="quiz-typed" hidden>Your answer <input name="typed" maxlength="1200" autocomplete="off"></label>
+            <button class="primary" id="check-answer">Check answer</button>
+          </form>
+          <p id="quiz-feedback" class="status" role="status"></p>
+          <div class="inline">
+            <button type="button" id="next-question" class="primary" hidden>Next question</button>
+            <button type="button" id="retry-finish" class="button ghost" hidden>Retry saving result</button>
+            <button type="button" id="explain-answer" class="button ghost" hidden>Explain with AI tutor</button>
+            <a id="review-mistakes" class="button ghost" href="#mistakes" hidden>Review mistakes</a>
+          </div>
+        </article>
+      </section>
+
+      <section id="history" class="view" hidden>
+        <header class="page-heading"><h1>Quiz history</h1><p>See your saved attempts and scores.</p></header>
+        <article class="card"><h2>Recent attempts</h2><div id="history-list" class="list"></div></article>
+      </section>
+
+      <section id="mistakes" class="view" hidden>
+        <header class="page-heading"><h1>Mistake notebook</h1><p>Review missed questions, check the correct answer, and ask for an explanation.</p></header>
+        <article class="card"><h2>Missed questions</h2><div id="mistake-list" class="list"></div></article>
+      </section>
+
+      <section id="tutor" class="view" hidden>
+        <header class="page-heading"><h1>AI tutor</h1><p>Ask about a concept or get help understanding a missed answer.</p></header>
+        <article class="card">
+          <form id="tutor-form">
+            <label>Your question <textarea name="prompt" rows="5" maxlength="3000" required placeholder="e.g. Why does an overriding method use the same parameter list?"></textarea></label>
+            <button class="primary">Ask tutor</button>
+          </form>
+          <p id="tutor-status" class="status" role="status"></p>
+          <div id="tutor-answer" class="tutor-answer" hidden></div>
+        </article>
+      </section>
+    </main>
   </div>
-  <input type="file" id="slideFile" accept=".txt" onchange="loadSlideFile(event)">
-  <textarea id="slideNotes" rows="5" placeholder="Upload a .txt slide file above OR paste your lecture slide notes here..."></textarea>
-  <button onclick="generateFromSlides()">Generate MCQ & Fill-in-the-Blank Questions</button>
-  <p id="slideStatus"></p>
-</div>
-      <textarea id="slideNotes" rows="5" placeholder="Paste your lecture slide notes here..."></textarea>
-      <button onclick="generateFromSlides()">Generate MCQ & Fill-in-the-Blank Questions</button>
-      <p id="slideStatus"></p>
-    </div>
-
-    <!-- 2. TAKE QUIZ -->
-    <div class="card">
-      <h3>2. Practice Quiz</h3>
-      <div class="row">
-        <div class="col"><input id="quizTopic" value="Java" placeholder="Enter Topic (e.g. Java)"></div>
-        <div class="col"><button onclick="startQuiz()">Start Quiz</button></div>
-      </div>
-      <pre id="quizArea">Enter a topic above and click Start Quiz.</pre>
-      <div id="answerBar" class="hidden">
-        <input id="answerInput" placeholder="Type letter (A/B/C/D) for MCQ or word for Fill-in-the-Blank">
-        <button onclick="submitAnswer()">Submit Answer</button>
-        <button id="aiExplainBtn" class="secondary hidden" onclick="askAIExplain()">Ask Gemini AI Why Wrong</button>
-      </div>
-      <pre id="aiOutput" class="hidden"></pre>
-    </div>
-
-    <!-- 3. SAVED QUESTION BANK -->
-    <div class="card">
-      <h3>3. Saved Question Bank</h3>
-      <div class="row">
-        <div class="col"><input id="delId" placeholder="Question ID to delete (e.g. Q002)"></div>
-        <div class="col"><button class="danger" onclick="deleteQuestion()">Delete Question</button></div>
-      </div>
-      <pre id="bankArea"></pre>
-    </div>
-  </div>
-
-  <script src="app.js"></script>
 </body>
 </html>
