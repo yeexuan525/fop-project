@@ -1,0 +1,34 @@
+package fop;
+
+public class MCQQuestion extends Question {
+    private String[] options; // Plain array of 4 choices (A, B, C, D)
+
+    public MCQQuestion(String questionId, String topic, String prompt,
+                       String[] options, String correctAnswer) {
+        super(questionId, topic, prompt, correctAnswer);
+        this.options = options;
+    }
+
+    public String[] getOptions() { return options; }
+
+    @Override
+    public int getPoints() {
+        return 1;
+    }
+
+    @Override
+    public String displayQuestion() {
+        return "[" + getTopic() + " - MCQ] " + getPrompt() + "\n"
+             + "A. " + options[0] + "\n"
+             + "B. " + options[1] + "\n"
+             + "C. " + options[2] + "\n"
+             + "D. " + options[3];
+    }
+
+    @Override
+    public String toFileString() {
+        return "MCQ|" + getQuestionId() + "|" + getTopic() + "|" + getPrompt() + "|"
+             + options[0] + "|" + options[1] + "|" + options[2] + "|" + options[3] + "|"
+             + getCorrectAnswer();
+    }
+}

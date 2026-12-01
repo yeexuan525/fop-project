@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Smart Slide-to-Quiz Tutor</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- LOGIN & SIGN UP SCREEN -->
+  <div id="authBox" class="card">
+    <h2>Smart Slide-to-Quiz Study Tutor</h2>
+    <div class="row">
+      <div class="col">
+        <h3>Login</h3>
+        <input id="loginId" placeholder="User ID (e.g. U001)">
+        <input id="loginPw" type="password" placeholder="Password (e.g. 1234)">
+        <button onclick="login()">Login</button>
+      </div>
+      <div class="col">
+        <h3>Sign Up</h3>
+        <input id="regId" placeholder="Choose User ID (e.g. U002)">
+        <input id="regName" placeholder="Your Name">
+        <input id="regPw" type="password" placeholder="Choose Password">
+        <button class="secondary" onclick="signUp()">Create Account</button>
+      </div>
+    </div>
+    <p id="authMsg" style="color:#dc2626;"></p>
+  </div>
+
+  <!-- MAIN APP SCREEN -->
+  <div id="appBox" class="hidden">
+    <div class="card topbar">
+      <h3 id="welcomeHeader" style="margin:0;"></h3>
+      <div>
+        <button class="secondary" onclick="exportReport()">Export Report</button>
+        <button class="danger" onclick="logout()">Logout</button>
+      </div>
+    </div>
+
+    <!-- 1. GENERATE QUIZ FROM SLIDES -->
+    <div class="card">
+      <h3>1. Generate Questions from Lecture Slides (Gemini AI)</h3>
+      <input id="slideTopic" placeholder="Topic Name (e.g. Java OOP)">
+      <div class="card">
+  <h3>1. Generate Questions from Lecture Slides (Gemini AI)</h3>
+  <div class="row">
+    <div class="col"><input id="slideTopic" placeholder="Topic Name (e.g. Java OOP)"></div>
+    <div class="col"><input id="slideCount" type="number" value="5" min="1" max="20" placeholder="How many questions? (1-20)"></div>
+  </div>
+  <input type="file" id="slideFile" accept=".txt" onchange="loadSlideFile(event)">
+  <textarea id="slideNotes" rows="5" placeholder="Upload a .txt slide file above OR paste your lecture slide notes here..."></textarea>
+  <button onclick="generateFromSlides()">Generate MCQ & Fill-in-the-Blank Questions</button>
+  <p id="slideStatus"></p>
+</div>
+      <textarea id="slideNotes" rows="5" placeholder="Paste your lecture slide notes here..."></textarea>
+      <button onclick="generateFromSlides()">Generate MCQ & Fill-in-the-Blank Questions</button>
+      <p id="slideStatus"></p>
+    </div>
+
+    <!-- 2. TAKE QUIZ -->
+    <div class="card">
+      <h3>2. Practice Quiz</h3>
+      <div class="row">
+        <div class="col"><input id="quizTopic" value="Java" placeholder="Enter Topic (e.g. Java)"></div>
+        <div class="col"><button onclick="startQuiz()">Start Quiz</button></div>
+      </div>
+      <pre id="quizArea">Enter a topic above and click Start Quiz.</pre>
+      <div id="answerBar" class="hidden">
+        <input id="answerInput" placeholder="Type letter (A/B/C/D) for MCQ or word for Fill-in-the-Blank">
+        <button onclick="submitAnswer()">Submit Answer</button>
+        <button id="aiExplainBtn" class="secondary hidden" onclick="askAIExplain()">Ask Gemini AI Why Wrong</button>
+      </div>
+      <pre id="aiOutput" class="hidden"></pre>
+    </div>
+
+    <!-- 3. SAVED QUESTION BANK -->
+    <div class="card">
+      <h3>3. Saved Question Bank</h3>
+      <div class="row">
+        <div class="col"><input id="delId" placeholder="Question ID to delete (e.g. Q002)"></div>
+        <div class="col"><button class="danger" onclick="deleteQuestion()">Delete Question</button></div>
+      </div>
+      <pre id="bankArea"></pre>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

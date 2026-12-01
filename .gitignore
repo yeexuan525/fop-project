@@ -1,0 +1,6 @@
+config.txt
+ai_log.txt
+*.class
+build/
+dist/
+nbproject/private/
