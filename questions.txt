@@ -4,3 +4,8 @@ MCQ|Q003|Java basics|Which index accesses the first element of a Java array?|0|1
 MCQ|Q004|Java OOP|Which keyword declares that a class inherits from another class?|implements|extends|inherits|super|B
 FILL|Q005|Java OOP|The keyword _____ can call the superclass constructor.|super
 MCQ|Q006|Java OOP|Which feature lets a superclass reference call a subclass override at runtime?|Encapsulation|Method overloading|Dynamic dispatch|Constructor chaining|C
+MCQ|Q007|binary|Which ancient number system is described as being free from position?|Roman number system|Egypt number system|Decimal number system|Binary number system|B
+MCQ|Q008|binary|When converting a binary number to an octal number, how many bits are grouped from the radix point?|2-bit|3-bit|4-bit|8-bit|B
+MCQ|Q009|binary|What is used for the integer part when converting a decimal number to binary?|Repeating division with 2|Repeating multiplication with 2|Weight summation method|Grouping 4 bits|A
+FILL|Q010|binary|To represent four seasons, the source uses fall(0), winter(1), spring(2), and _____ for summer.|3
+FILL|Q011|binary|For an n-bit number, the largest value that can be represented is 2 to the power of n minus _____|1
