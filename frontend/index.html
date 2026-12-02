@@ -4,11 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101b32">
+  <meta name="description" content="Study Tutor turns your lecture slides and notes into quizzes, tracks your weak topics, and explains what you missed.">
   <title>Study Tutor | Student workspace</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
   <main id="auth" class="auth">
     <section class="auth-intro">
       <div class="brand"><span class="brand-symbol" aria-hidden="true">✦</span> Study Tutor</div>
@@ -26,14 +29,14 @@
         </div>
         <h2 id="auth-title">Welcome back</h2>
         <p id="auth-description" class="muted">Sign in to your study workspace.</p>
-        <form id="auth-form">
+        <form id="auth-form" novalidate>
           <label id="name-label" hidden>Display name <input name="name" autocomplete="name" maxlength="100"></label>
           <label><span id="account-label">Email or existing user ID</span>
             <input name="id" autocomplete="username" maxlength="150" required>
           </label>
           <label>Password <input name="pw" type="password" autocomplete="current-password" maxlength="128" required></label>
           <button class="primary" id="auth-submit">Sign in</button>
-          <p id="auth-status" class="status" role="status"></p>
+          <p id="auth-status" class="status" role="status" aria-live="polite"></p>
         </form>
       </div>
     </section>
@@ -48,23 +51,46 @@
         <a href="#practice" data-page="practice"><span aria-hidden="true">▷</span> Practice</a>
         <a href="#history" data-page="history"><span aria-hidden="true">◷</span> History</a>
         <a href="#mistakes" data-page="mistakes"><span aria-hidden="true">▣</span> Mistake notebook</a>
-        <a href="#tutor" data-page="tutor"><span aria-hidden="true">✧</span> AI tutor</a>
+        <a href="#tutor" data-page="tutor" id="tutor-link"><span aria-hidden="true">✧</span> AI tutor</a>
       </nav>
-      <div class="profile">
-        <div id="avatar" class="avatar" aria-hidden="true"></div>
-        <div><strong id="profile-name"></strong><button id="signout" class="link-button">Sign out</button></div>
+      <div class="sidebar-foot">
+        <button id="theme-toggle" class="ghost sidebar-button" type="button" aria-pressed="false">
+          <span aria-hidden="true" id="theme-icon">☾</span><span id="theme-label">Dark mode</span>
+        </button>
+        <div class="profile">
+          <div id="avatar" class="avatar" aria-hidden="true"></div>
+          <div><strong id="profile-name"></strong><button id="signout" class="link-button">Sign out</button></div>
+        </div>
       </div>
     </aside>
 
     <main class="main" id="main">
       <header class="topbar">
-        <span id="page-name">Overview</span>
-        <a class="button ghost" href="/api/report" download>Export study report</a>
+        <div class="topbar-lead">
+          <span id="page-name">Overview</span>
+          <span class="topbar-sub" id="page-sub"></span>
+        </div>
+        <div class="topbar-actions">
+          <button id="theme-toggle-mobile" class="ghost icon-button" type="button" aria-label="Switch to dark mode" aria-pressed="false">
+            <span aria-hidden="true" id="theme-icon-mobile">☾</span>
+          </button>
+          <a class="button ghost" href="/api/report" download>Export study report</a>
+        </div>
       </header>
-      <p id="app-status" class="status" role="status"></p>
+      <p id="app-status" class="status" role="status" aria-live="polite"></p>
+      <div class="page-actions" id="page-actions" hidden>
+        <button type="button" class="button ghost small-button" data-quick="dashboard"><span aria-hidden="true">←</span> Back to overview</button>
+        <a class="button ghost small-button" id="page-export" href="/api/report" download><span aria-hidden="true">↧</span> Export study report</a>
+      </div>
 
       <section id="dashboard" class="view">
         <header class="page-heading"><h1 id="greeting">Your study dashboard</h1><p>Plan your next session and track your progress by topic.</p></header>
+        <div class="quick-actions" id="quick-actions">
+          <button class="button ghost" data-quick="materials"><span aria-hidden="true">▤</span> Add study material</button>
+          <button class="button ghost" data-quick="practice"><span aria-hidden="true">▷</span> Start a practice quiz</button>
+          <button class="button ghost" data-quick="mistakes"><span aria-hidden="true">▣</span> Review my mistakes</button>
+          <button class="button ghost" data-quick="tutor"><span aria-hidden="true">✧</span> Ask the AI tutor</button>
+        </div>
         <div class="hero">
           <div>
             <h2 id="focus-title">Ready for your next exam?</h2>
@@ -100,30 +126,79 @@
         <header class="page-heading"><h1>Learning materials</h1><p>Build a quiz from lecture slides, readings, or your own notes.</p></header>
         <article class="card">
           <h2>Create a quiz</h2>
-          <form id="generate-form">
-            <div class="form-grid">
+          <form id="generate-form" novalidate>
+            <div class="form-grid form-grid-3">
               <label>Topic <input name="topic" placeholder="e.g. Java inheritance" maxlength="100" required></label>
               <label>Questions <input name="count" type="number" value="5" min="1" max="20" required></label>
+              <label>Question type
+                <select name="type">
+                  <option value="mixed" selected>Mixed (MCQ + Fill-in-the-Blank)</option>
+                  <option value="mcq">MCQ Only</option>
+                  <option value="fill">Fill-in-the-Blank Only</option>
+                </select>
+              </label>
             </div>
-            <label class="file-drop">Choose a learning file
-              <span class="muted">PDF, Word (.docx), PowerPoint (.pptx), or TXT · up to 10 MB</span>
-              <input name="material" type="file" accept=".pdf,.docx,.pptx,.txt">
-            </label>
-            <label>Or paste your notes <textarea name="notes" rows="5" maxlength="150000" placeholder="Paste your learning material here"></textarea></label>
+
+            <div class="segmented" role="tablist" aria-label="Material source">
+              <button type="button" role="tab" id="tab-upload" data-source="upload" aria-selected="true" aria-controls="pane-upload" tabindex="0">Upload file</button>
+              <button type="button" role="tab" id="tab-paste" data-source="paste" aria-selected="false" aria-controls="pane-paste" tabindex="-1">Paste notes</button>
+            </div>
+
+            <div id="pane-upload" class="source-pane" role="tabpanel" aria-labelledby="tab-upload">
+              <div class="file-drop" id="file-drop" tabindex="0" role="button" aria-describedby="file-drop-hint">
+                <span class="file-drop-icon" aria-hidden="true">⇪</span>
+                <strong>Drag &amp; drop your file here</strong>
+                <span class="muted" id="file-drop-hint">or <span class="file-drop-browse">browse your computer</span> — PDF, Word (.docx), PowerPoint (.pptx) or TXT · up to 10 MB</span>
+                <input name="material" type="file" id="material-input" accept=".pdf,.docx,.pptx,.txt" class="visually-hidden" tabindex="-1">
+              </div>
+              <div id="file-preview" class="file-preview" hidden>
+                <span class="file-preview-icon" aria-hidden="true">▤</span>
+                <div class="file-preview-text">
+                  <strong id="file-preview-name"></strong>
+                  <span id="file-preview-size" class="muted"></span>
+                </div>
+                <button type="button" id="file-remove" class="file-remove" title="Remove file">× Remove file</button>
+              </div>
+              <p class="muted small">Old PowerPoint files must be re-saved as .pptx first (File → Save As → PowerPoint Presentation).</p>
+            </div>
+
+            <div id="pane-paste" class="source-pane" role="tabpanel" aria-labelledby="tab-paste" hidden>
+              <label>Paste your notes <textarea name="notes" rows="6" maxlength="150000" placeholder="Paste your lecture notes, summary or reading here"></textarea></label>
+            </div>
+
             <p class="muted">Generation sends the PDF or extracted text to Gemini. Generated questions are saved in the shared question bank.</p>
             <button class="primary">Generate quiz</button>
-            <p id="generate-status" class="status" role="status"></p>
-            <a id="generated-link" href="#practice" hidden>Practice this topic</a>
+            <p id="generate-status" class="status" role="status" aria-live="polite"></p>
+            <a class="inline-link" id="generated-link" href="#practice" hidden>Practice this topic →</a>
           </form>
         </article>
         <article class="card">
-          <h2>Question bank</h2>
-          <p class="muted">Browse questions by topic and remove questions by ID.</p>
-          <form id="delete-form" class="inline">
-            <label>Question ID <input name="id" placeholder="e.g. Q007" required></label>
-            <button class="button danger">Delete question</button>
-          </form>
-          <p id="bank-status" class="status" role="status"></p>
+          <div class="card-head">
+            <h2>Question bank</h2>
+            <span id="bank-count" class="muted small"></span>
+          </div>
+          <p class="muted">Search, filter and tidy the shared questions used to build every quiz.</p>
+          <div class="filter-row">
+            <label class="grow">Search
+              <span class="search-wrap">
+                <span class="search-icon" aria-hidden="true">⌕</span>
+                <input id="bank-search" type="search" placeholder="Search question text or ID" autocomplete="off">
+              </span>
+            </label>
+            <label class="compact-field">Topic
+              <select id="bank-topic-filter">
+                <option value="">All topics</option>
+              </select>
+            </label>
+            <label class="compact-field">Sort
+              <select id="bank-sort">
+                <option value="id">Newest ID</option>
+                <option value="topic">Topic (A–Z)</option>
+                <option value="type">Question type</option>
+              </select>
+            </label>
+          </div>
+          <p id="bank-status" class="status" role="status" aria-live="polite"></p>
           <div id="bank" class="list bank-list"></div>
         </article>
       </section>
@@ -131,30 +206,40 @@
       <section id="practice" class="view" hidden>
         <header class="page-heading"><h1>Practice quiz</h1><p>Practice at your pace or use a timer to prepare for exam conditions.</p></header>
         <article class="card">
-          <form id="practice-form">
+          <form id="practice-form" novalidate>
             <div class="form-grid">
               <label>Topic <select name="topic" required></select></label>
-              <label>Mode <select name="seconds"><option value="0">Untimed</option><option value="300">Timed · 5 minutes</option><option value="600">Timed · 10 minutes</option><option value="900">Timed · 15 minutes</option></select></label>
+              <label>Study timer
+                <select name="mode" id="mode-select">
+                  <option value="0">Untimed</option>
+                  <option value="900">Timed · 15 minutes</option>
+                  <option value="1800">Timed · 30 minutes</option>
+                  <option value="3600">Timed · 1 hour</option>
+                </select>
+              </label>
             </div>
             <button class="primary" id="start-practice">Start quiz</button>
-            <p id="practice-status" class="status" role="status"></p>
+            <p id="practice-status" class="status" role="status" aria-live="polite"></p>
           </form>
         </article>
         <article class="card quiz-card" id="quiz-card" hidden>
           <div class="quiz-meta"><span id="quiz-step"></span><strong id="quiz-timer"></strong></div>
-          <progress id="quiz-progress"></progress>
-          <h2 id="quiz-question" tabindex="-1"></h2>
-          <form id="answer-form">
+          <progress id="quiz-progress" aria-label="Quiz progress"></progress>
+          <h2 id="quiz-question" tabindex="-1">Your question appears here</h2>
+          <form id="answer-form" novalidate>
             <fieldset id="quiz-options"><legend class="visually-hidden">Choose your answer</legend></fieldset>
             <label id="quiz-typed" hidden>Your answer <input name="typed" maxlength="1200" autocomplete="off"></label>
             <button class="primary" id="check-answer">Check answer</button>
           </form>
-          <p id="quiz-feedback" class="status" role="status"></p>
-          <div class="inline">
-            <button type="button" id="next-question" class="primary" hidden>Next question</button>
-            <button type="button" id="retry-finish" class="button ghost" hidden>Retry saving result</button>
-            <button type="button" id="explain-answer" class="button ghost" hidden>Explain with AI tutor</button>
-            <a id="review-mistakes" class="button ghost" href="#mistakes" hidden>Review mistakes</a>
+          <p id="quiz-feedback" class="status" role="status" aria-live="polite"></p>
+          <div class="quiz-actions">
+            <div class="inline">
+              <button type="button" id="next-question" class="primary" hidden>Next question</button>
+              <button type="button" id="retry-finish" class="button ghost" hidden>Retry saving result</button>
+              <button type="button" id="explain-answer" class="button ghost" hidden>Explain with AI tutor</button>
+              <a id="review-mistakes" class="button ghost" href="#mistakes" hidden>Review mistakes</a>
+            </div>
+            <button type="button" id="quit-quiz" class="button quit">Quit quiz</button>
           </div>
         </article>
       </section>
@@ -165,22 +250,53 @@
       </section>
 
       <section id="mistakes" class="view" hidden>
-        <header class="page-heading"><h1>Mistake notebook</h1><p>Review missed questions, check the correct answer, and ask for an explanation.</p></header>
-        <article class="card"><h2>Missed questions</h2><div id="mistake-list" class="list"></div></article>
+        <header class="page-heading"><h1>Mistake notebook</h1><p>Review missed questions, compare your answer with the correct one, and ask for an explanation.</p></header>
+        <article class="card">
+          <div class="card-head">
+            <h2>Missed questions</h2>
+            <label class="compact-field">Topic
+              <select id="mistake-topic-filter">
+                <option value="">All topics</option>
+              </select>
+            </label>
+          </div>
+          <div class="filter-row">
+            <label class="grow">Search
+              <span class="search-wrap">
+                <span class="search-icon" aria-hidden="true">⌕</span>
+                <input id="mistake-search" type="search" placeholder="Search missed questions" autocomplete="off">
+              </span>
+            </label>
+          </div>
+          <p id="mistake-status" class="status" role="status" aria-live="polite"></p>
+          <div id="mistake-list" class="list"></div>
+        </article>
       </section>
 
       <section id="tutor" class="view" hidden>
         <header class="page-heading"><h1>AI tutor</h1><p>Ask about a concept or get help understanding a missed answer.</p></header>
-        <article class="card">
-          <form id="tutor-form">
+        <article class="card tutor-card">
+          <div class="tutor-toolbar">
+            <button type="button" id="tutor-back" class="button ghost" hidden>← Back to Practice</button>
+            <button type="button" id="tutor-clear" class="button ghost" hidden>Clear question</button>
+          </div>
+          <form id="tutor-form" novalidate>
             <label>Your question <textarea name="prompt" rows="5" maxlength="3000" required placeholder="e.g. Why does an overriding method use the same parameter list?"></textarea></label>
+            <div class="suggest-row" id="tutor-suggestions">
+              <span class="muted small">Try:</span>
+              <button type="button" class="chip" data-suggest="Explain the difference between an abstract class and an interface in simple terms.">Abstract class vs interface</button>
+              <button type="button" class="chip" data-suggest="Explain method overloading vs method overriding with one example each.">Overloading vs overriding</button>
+              <button type="button" class="chip" data-suggest="What does 'static' mean on a method, and when should I use it?">What does static mean?</button>
+            </div>
             <button class="primary">Ask tutor</button>
           </form>
-          <p id="tutor-status" class="status" role="status"></p>
+          <p id="tutor-status" class="status" role="status" aria-live="polite"></p>
           <div id="tutor-answer" class="tutor-answer" hidden></div>
         </article>
       </section>
     </main>
   </div>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
 </body>
 </html>

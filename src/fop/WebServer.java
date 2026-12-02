@@ -19,6 +19,8 @@ public class WebServer {
     private static final FileManager FILES = new FileManager();
     private static final AIHelper AI = new AIHelper();
     private static final long SESSION_LIFETIME = 8 * 60 * 60 * 1000L;
+    /** Longest practice timer offered in the UI: 1 hour. */
+    private static final int MAX_SECONDS = 3600;
     private static Session[] sessions = new Session[16];
     private static int sessionCount;
 
@@ -111,6 +113,7 @@ public class WebServer {
                 case "practice" -> startPractice(exchange, session);
                 case "answer" -> answer(exchange, session, query);
                 case "submit" -> json(exchange, finish(session, requirePractice(session, query)));
+                case "abandon" -> abandon(exchange, session, query);
                 case "progress" -> json(exchange, StudyProgress.forUser(MANAGER, session.user.getUserId()));
                 case "ai" -> {
                     String prompt = readText(exchange, 12_000).strip();
@@ -119,14 +122,33 @@ public class WebServer {
                 }
                 case "delete" -> {
                     Question[] previous = Arrays.copyOf(MANAGER.getQuestions(), MANAGER.getQuestionCount());
-                    MANAGER.deleteQuestion(getParam(query, "id"));
+                    String id = getParam(query, "id");
+                    Question removed = null;
+                    for (Question question : previous) {
+                        if (question.getQuestionId().equalsIgnoreCase(id.strip())) removed = question;
+                    }
+                    MANAGER.deleteQuestion(id);
                     try {
                         FILES.writeQuestions(MANAGER);
                     } catch (IOException e) {
                         MANAGER.restoreQuestions(previous);
                         throw e;
                     }
-                    json(exchange, "{}");
+                    json(exchange, removed == null ? "{}" : "{\"removed\":" + questionJson(removed) + "}");
+                }
+                case "restore" -> {
+                    String payload = readText(exchange, 8192).strip();
+                    Question restored = QuizManager.fromFileLine(payload.replace("\\n", "\n"));
+                    if (restored == null) throw new InvalidQuizInputException("That question could not be restored.");
+                    if (!MANAGER.restoreQuestion(restored)) {
+                        throw new InvalidQuizInputException("That question is already in the bank.");
+                    }
+                    try {
+                        FILES.writeQuestions(MANAGER);
+                    } catch (IOException e) {
+                        throw new InvalidQuizInputException("The question could not be saved: " + e.getMessage());
+                    }
+                    json(exchange, "{\"restored\":" + quote(restored.getQuestionId()) + "}");
                 }
                 case "report" -> {
                     Path report = Path.of(FILES.exportStudyReport(MANAGER, session.user.getUserId()));
@@ -229,14 +251,22 @@ public class WebServer {
             } else text = LearningMaterial.readText(extension, data);
         }
         int previousCount = MANAGER.getQuestionCount();
-        int added = MANAGER.generateFromMaterial(topic, text, pdf, count, AI);
+        String type = getParam(query, "type").toLowerCase(Locale.ROOT);
+        if (!type.equals("mcq") && !type.equals("fill") && !type.equals("mixed")) type = "mixed";
+        int added;
+        try {
+            added = MANAGER.generateFromMaterial(topic, text, pdf, count, type, AI);
+        } catch (AIServiceException e) {
+            MANAGER.discardAddedQuestions(previousCount);
+            throw e;
+        }
         try {
             FILES.writeQuestions(MANAGER);
         } catch (IOException e) {
             MANAGER.discardAddedQuestions(previousCount);
             throw e;
         }
-        json(exchange, "{\"added\":" + added + ",\"topic\":" + quote(topic) + "}");
+        json(exchange, "{\"added\":" + added + ",\"type\":" + quote(type) + ",\"topic\":" + quote(topic) + "}");
     }
 
     private static void startPractice(HttpExchange exchange, Session session) throws IOException, InvalidQuizInputException {
@@ -244,7 +274,7 @@ public class WebServer {
         String topic = getParam(form, "topic").strip();
         int seconds = Integer.parseInt(getParam(form, "seconds"));
         int limit = Integer.parseInt(getParam(form, "limit"));
-        if (seconds < 0 || seconds > 3600 || limit < 0 || limit > 20) {
+        if (seconds < 0 || seconds > MAX_SECONDS || limit < 0 || limit > 20) {
             throw new InvalidQuizInputException("Choose a valid practice time and question limit.");
         }
         Question[] all = MANAGER.getQuestionsByTopic(topic);
@@ -275,7 +305,20 @@ public class WebServer {
         Practice practice = new Practice(all[0].getTopic(), selected, seconds);
         session.practice = practice;
         json(exchange, "{\"id\":" + quote(practice.id) + ",\"seconds\":" + seconds
-                + ",\"deadline\":" + practice.deadline + ",\"questions\":" + questionsJson(selected) + "}");
+                + ",\"deadline\":" + practice.deadline + ",\"longest\":" + MAX_SECONDS
+                + ",\"questions\":" + questionsJson(selected) + "}");
+    }
+
+    /** Ends an active quiz without saving a result, so the student can leave at any time. */
+    private static void abandon(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException {
+        Practice practice = requirePractice(session, query);
+        if (practice.result != null) {
+            json(exchange, "{\"abandoned\":false}");
+            return;
+        }
+        session.practice = null;
+        json(exchange, "{\"abandoned\":true}");
     }
 
     private static boolean contains(Question[] list, Question value) {
@@ -334,7 +377,7 @@ public class WebServer {
             total += question.getPoints();
             if (question.checkAnswer(practice.answers[i])) score += question.getPoints();
             else mistakes[missed++] = new QuizAttempt.Mistake(question.getPrompt(),
-                    practice.answers[i] == null ? "" : practice.answers[i], expected(question));
+                    answerWithOption(question, practice.answers[i]), expected(question));
         }
         QuizAttempt attempt = new QuizAttempt(MANAGER.generateNextAttemptId(), session.user.getUserId(),
                 practice.topic, score, total, Arrays.copyOf(mistakes, missed));
@@ -345,10 +388,30 @@ public class WebServer {
 
     private static String expected(Question question) {
         String answer = question.getCorrectAnswer();
-        if (question instanceof MCQQuestion mcq && answer.trim().matches("[A-Da-d]")) {
-            return answer + ". " + mcq.getOptions()[Character.toUpperCase(answer.strip().charAt(0)) - 'A'];
+        if (question instanceof MCQQuestion && answer.trim().matches("[A-Da-d]")) {
+            return withOption(question, answer.strip().toUpperCase(Locale.ROOT));
         }
         return answer;
+    }
+
+    /** Turns a single MCQ letter such as "B" into "B. final" so the student can read it at a glance. */
+    private static String withOption(Question question, String letter) {
+        if (question instanceof MCQQuestion mcq) {
+            String clean = letter == null ? "" : letter.strip();
+            if (clean.matches("[A-Da-d]")) {
+                String upper = clean.toUpperCase(Locale.ROOT);
+                String[] options = mcq.getOptions();
+                int at = upper.charAt(0) - 'A';
+                if (at >= 0 && at < options.length) return upper + ". " + options[at];
+            }
+        }
+        return letter;
+    }
+
+    /** Same helper for a student's own answer, leaving blanks untouched. */
+    private static String answerWithOption(Question question, String answer) {
+        if (answer == null || answer.isBlank()) return "";
+        return withOption(question, answer);
     }
 
     private static String bankJson(String topic) {
@@ -361,17 +424,24 @@ public class WebServer {
         StringBuilder out = new StringBuilder("[");
         for (Question question : list) {
             if (out.length() > 1) out.append(',');
-            out.append("{\"id\":").append(quote(question.getQuestionId())).append(",\"topic\":")
-                    .append(quote(question.getTopic())).append(",\"prompt\":").append(quote(question.getPrompt()))
-                    .append(",\"points\":").append(question.getPoints());
-            if (question instanceof MCQQuestion mcq) {
-                String[] options = mcq.getOptions();
-                out.append(",\"options\":[").append(quote(options[0])).append(',').append(quote(options[1])).append(',')
-                        .append(quote(options[2])).append(',').append(quote(options[3])).append(']');
-            }
-            out.append('}');
+            out.append(questionJson(question));
         }
         return out.append(']').toString();
+    }
+
+    /** Serialises one question so the UI can send it back to restore a deletion. */
+    private static String questionJson(Question question) {
+        StringBuilder out = new StringBuilder();
+        out.append("{\"id\":").append(quote(question.getQuestionId())).append(",\"topic\":")
+                .append(quote(question.getTopic())).append(",\"prompt\":").append(quote(question.getPrompt()))
+                .append(",\"points\":").append(question.getPoints());
+        if (question instanceof MCQQuestion mcq) {
+            String[] options = mcq.getOptions();
+            out.append(",\"options\":[").append(quote(options[0])).append(',').append(quote(options[1])).append(',')
+                    .append(quote(options[2])).append(',').append(quote(options[3])).append(']');
+        }
+        out.append(",\"line\":").append(quote(question.toFileString()));
+        return out.append('}').toString();
     }
 
     private static String getParam(String query, String key) {
