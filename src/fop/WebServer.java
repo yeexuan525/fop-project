@@ -80,7 +80,16 @@ public class WebServer {
         loadFolders();
         loadChatTurns();
         int port = args.length == 0 ? 8080 : Integer.parseInt(args[0]);
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        HttpServer server;
+        try {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        } catch (java.net.BindException e) {
+            System.out.println("Port " + port + " is already in use.");
+            System.out.println("Another copy of Study Tutor is probably still running.");
+            System.out.println("Close it, or start this one on a different port, for example:");
+            System.out.println("    java -cp build/classes fop.WebServer 8081");
+            return;
+        }
         server.createContext("/", WebServer::serveFrontend);
         server.createContext("/api/", WebServer::handleApi);
         server.start();
@@ -182,7 +191,7 @@ public class WebServer {
             throw new InvalidQuizInputException("Enter the email address on your account.");
         }
         if (!GmailMailer.isConfigured()) {
-            throw new InvalidQuizInputException("Password reset email is not ready yet. The project owner must set up a sender Gmail in config.txt (SMTP_USER and SMTP_APP_PASSWORD) before reset emails can be sent. See the Password reset setup in README.md.");
+            throw new InvalidQuizInputException("Password reset email is not ready yet. The project owner must set up a sender Gmail in config.txt (SMTP_USER and SMTP_APP_PASSWORD) before reset emails can be sent.");
         }
         User account = MANAGER.findUser(email);
         if (account != null) {
@@ -397,6 +406,42 @@ public class WebServer {
         return json.append("]}").toString();
     }
 
+    /** Maps every known topic to the folder that holds it, so the folder-first
+        lists keep working even when a topic no longer has a material. */
+    private static String topicFoldersJson(String userId) {
+        StringBuilder json = new StringBuilder("{\"folders\":[");
+        boolean first = true;
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (!studyFolders[i].userId().equalsIgnoreCase(userId)) continue;
+            if (!first) json.append(',');
+            json.append("{\"name\":").append(quote(studyFolders[i].name()))
+                    .append(",\"topics\":[");
+            boolean firstTopic = true;
+            for (int j = 0; j < materialCount; j++) {
+                MaterialItem item = materials[j];
+                if (!item.userId().equalsIgnoreCase(userId)) continue;
+                if (!item.folder().equalsIgnoreCase(studyFolders[i].name())) continue;
+                String topic = item.topic().strip();
+                if (topic.isEmpty()) continue;
+                boolean duplicate = false;
+                for (int k = 0; k < materialCount; k++) {
+                    MaterialItem other = materials[k];
+                    if (k == j || !other.userId().equalsIgnoreCase(userId)) continue;
+                    if (!other.folder().equalsIgnoreCase(studyFolders[i].name())) continue;
+                    if (!other.topic().strip().equalsIgnoreCase(topic)) continue;
+                    if (k < j) { duplicate = true; break; }
+                }
+                if (duplicate) continue;
+                if (!firstTopic) json.append(',');
+                json.append(quote(topic));
+                firstTopic = false;
+            }
+            json.append("]}");
+            first = false;
+        }
+        return json.append("]}").toString();
+    }
+
     private static int countExistingQuestions(String[] ids) {
         int count = 0;
         for (String id : ids) {
@@ -546,7 +591,7 @@ public class WebServer {
         if (name.isEmpty() || name.length() > 60 || name.matches("(?s).*\\p{Cntrl}.*")) {
             throw new InvalidQuizInputException("Folder names must be 1 to 60 characters.");
         }
-        if (name.equalsIgnoreCase("Others") || name.equalsIgnoreCase("Unsorted")) {
+        if (name.equalsIgnoreCase("Others")) {
             throw new InvalidQuizInputException("That folder name is reserved for your materials.");
         }
         if (!addFolderInMemory(new StudyFolder(session.user.getUserId(), name, "#e9efff"))) {
@@ -608,7 +653,7 @@ public class WebServer {
     private static synchronized void deleteFolder(HttpExchange exchange, Session session, String query)
             throws IOException, InvalidQuizInputException {
         String name = getParam(query, "name").strip();
-        if (name.equalsIgnoreCase("Unsorted") || name.equalsIgnoreCase("Others")) {
+        if (name.equalsIgnoreCase("Others")) {
             throw new InvalidQuizInputException("That protected folder cannot be deleted.");
         }
         int index = -1;
@@ -783,7 +828,7 @@ public class WebServer {
         String route = exchange.getRequestURI().getPath().substring(5);
         String method = exchange.getRequestMethod();
         boolean get = switch (route) {
-            case "me", "questions", "progress", "report", "favorites", "materials", "ai-history" -> true;
+            case "me", "questions", "progress", "report", "favorites", "materials", "topic-folders", "ai-history" -> true;
             default -> false;
         };
         if (!method.equals(get ? "GET" : "POST")) {
@@ -825,6 +870,7 @@ public class WebServer {
                     ensureOthersFolder(session.user.getUserId());
                     json(exchange, materialsJson(session.user.getUserId()));
                 }
+                case "topic-folders" -> json(exchange, topicFoldersJson(session.user.getUserId()));
                 case "material-upload" -> uploadMaterial(exchange, session, query);
                 case "ai-history" -> json(exchange, chatHistoryJson(session.user.getUserId()));
                 case "ai-chat-delete" -> deleteChat(exchange, session, query);

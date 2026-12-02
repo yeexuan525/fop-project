@@ -52,21 +52,49 @@ public class AIHelper {
             String body = "{\"contents\":[{\"parts\":[{\"text\":" + quote(prompt) + "}" + filePart + "]}]}";
             URL endpoint = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
                     + model + ":generateContent");
-            HttpURLConnection connection = (HttpURLConnection) endpoint.openConnection();
-            connection.setRequestMethod("POST");
-            connection.setConnectTimeout(10000);
-            connection.setReadTimeout(60000);
-            connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            connection.setRequestProperty("x-goog-api-key", key);
-            connection.setDoOutput(true);
-            try (OutputStream output = connection.getOutputStream()) {
-                output.write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            }
-            int status = connection.getResponseCode();
-            if (status != HttpURLConnection.HTTP_OK) {
+            HttpURLConnection connection = null;
+            int status = 0;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                connection = (HttpURLConnection) endpoint.openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(60000);
+                connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                connection.setRequestProperty("x-goog-api-key", key);
+                connection.setDoOutput(true);
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                status = connection.getResponseCode();
+                if (status != HttpURLConnection.HTTP_UNAVAILABLE && status != 502 && status != 504) break;
                 connection.disconnect();
-                throw new AIServiceException("Gemini returned HTTP " + status
-                        + ". Check the model, key permissions, or quota.");
+                if (attempt < 2) {
+                    try { Thread.sleep(1000L << attempt); }
+                    catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new AIServiceException("Gemini retry was interrupted. Please try again.");
+                    }
+                }
+            }
+            if (status == HttpURLConnection.HTTP_UNAVAILABLE || status == 502 || status == 504) {
+                if (connection != null) connection.disconnect();
+                throw new AIServiceException("Gemini is temporarily busy (HTTP " + status
+                        + "). I retried automatically. Please wait a moment and try again.");
+            }
+            if (status != HttpURLConnection.HTTP_OK) {
+                String detail = "";
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        connection.getErrorStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) detail += line;
+                } catch (IOException | NullPointerException ignored) { }
+                connection.disconnect();
+                String reason = status == 401 || status == 403
+                        ? "Check that the API key is valid and has Gemini API access."
+                        : status == 429 ? "Gemini request quota or rate limit reached; wait and try again."
+                        : "Gemini rejected the request. Check the configured model and request.";
+                throw new AIServiceException("Gemini returned HTTP " + status + ". " + reason
+                        + (detail.isBlank() ? "" : " Details: " + detail));
             }
             StringBuilder response = new StringBuilder();
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(

@@ -59,8 +59,23 @@ public class QuizAttempt {
         }
         Review[] reviews = reviewMarker < 0 ? reviewsFromMistakes(mistakes)
                 : readReviews(parts, reviewMarker + 1);
-        return new QuizAttempt(parts[0], parts[1], parts[2], Integer.parseInt(parts[3]),
+        return new QuizAttempt(parts[0], parts[1], decodeTopic(parts[2]), Integer.parseInt(parts[3]),
                 Integer.parseInt(parts[4]), mistakes, reviews);
+    }
+
+    /**
+     * Topics used to be written as Base64, then switched to plain text. Files written by
+     * either version must still load, so decode only when the field really is Base64.
+     */
+    private static String decodeTopic(String value) {
+        if (value.isEmpty()) return value;
+        if (!value.matches("[A-Za-z0-9+/]+={0,2}")) return value;
+        try {
+            String decoded = decode(value);
+            return decoded.isBlank() ? value : decoded;
+        } catch (IllegalArgumentException e) {
+            return value;
+        }
     }
 
     private static Review[] readReviews(String[] parts, int start) {

@@ -30,32 +30,51 @@
     </section>
     <section class="auth-main">
       <div class="auth-content">
-        <div class="auth-tabs" aria-label="Account options">
+        <div class="auth-tabs" role="group" aria-label="Account options">
           <button type="button" data-auth="login" aria-pressed="true">Sign in</button>
           <button type="button" data-auth="signup" aria-pressed="false">Create account</button>
         </div>
         <h2 id="auth-title">Welcome back</h2>
         <p id="auth-description" class="muted">Sign in to your study workspace.</p>
         <form id="auth-form" novalidate>
-          <label id="name-label" hidden>Display name <input name="name" autocomplete="name" maxlength="100"></label>
-          <label><span id="account-label">Email or existing user ID</span>
-            <input name="id" autocomplete="username" maxlength="150" required>
+          <label id="name-label" hidden>Display name
+            <input name="name" autocomplete="name" maxlength="100" aria-describedby="name-error">
+            <span id="name-error" class="field-error" hidden></span>
           </label>
-          <label>Password <span class="password-entry"><input name="pw" type="password" autocomplete="current-password" maxlength="128" required><button class="password-toggle" type="button" data-password-toggle="pw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m4 4 16 16"/></svg></button></span></label>
+          <label><span id="account-label">Email or user ID</span>
+            <input name="id" autocomplete="username" maxlength="150" required aria-describedby="account-hint account-error">
+            <span id="account-hint" class="field-hint">Your school email, Gmail, or the ID you signed up with.</span>
+            <span id="account-error" class="field-error" hidden></span>
+          </label>
+          <label>Password <span class="password-entry"><input name="pw" type="password" autocomplete="current-password" maxlength="128" required aria-describedby="pw-hint pw-error"><button class="password-toggle" type="button" data-password-toggle="pw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m4 4 16 16"/></svg></button></span>
+            <span id="pw-hint" class="field-hint" hidden>Use at least 8 characters.</span>
+            <span id="pw-error" class="field-error" hidden></span>
+          </label>
           <button type="button" id="forgot-password" class="link-button">Forgot password?</button>
-          <button class="primary" id="auth-submit">Sign in</button>
+          <button class="button primary" id="auth-submit"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Sign in</span></button>
           <p id="auth-status" class="status" role="status" aria-live="polite"></p>
         </form>
         <form id="reset-form" hidden novalidate>
-          <p class="muted">We’ll send a reset code to the Gmail address on your account.</p>
-          <label>Email address <input name="email" type="email" autocomplete="email" maxlength="150" required></label>
-          <button type="button" id="send-reset-code" class="button ghost">Send reset code</button>
+          <p class="muted">Enter the email on your account and we’ll send a 6-digit reset code.</p>
+          <label>Email address
+            <input name="email" type="email" autocomplete="email" maxlength="150" required aria-describedby="reset-email-error">
+            <span id="reset-email-error" class="field-error" hidden></span>
+          </label>
+          <button type="button" id="send-reset-code" class="button ghost"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Send reset code</span></button>
           <div id="reset-fields" hidden>
-            <label>Reset code <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
-            <label>New password <span class="password-entry"><input name="newPassword" type="password" autocomplete="new-password" maxlength="128" required><button class="password-toggle" type="button" data-password-toggle="newPassword" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m4 4 16 16"/></svg></button></span></label>
-            <button class="primary">Reset password</button>
+            <label>Reset code
+              <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required aria-describedby="reset-code-hint reset-code-error">
+              <span id="reset-code-hint" class="field-hint">The 6-digit number in the email. It expires after 15 minutes.</span>
+              <span id="reset-code-error" class="field-error" hidden></span>
+            </label>
+            <label>New password <span class="password-entry"><input name="newPassword" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="reset-pw-hint reset-pw-error"><button class="password-toggle" type="button" data-password-toggle="newPassword" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m4 4 16 16"/></svg></button></span>
+              <span id="reset-pw-hint" class="field-hint">At least 8 characters.</span>
+              <span id="reset-pw-error" class="field-error" hidden></span>
+            </label>
+            <button class="button primary"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Reset password</span></button>
           </div>
           <p id="reset-status" class="status" role="status" aria-live="polite"></p>
+          <p id="reset-help" class="field-hint" hidden>No email after a minute? Check the spam folder, make sure the address matches your account, then wait a few minutes before requesting another code.</p>
           <button type="button" id="reset-back" class="link-button">Back to sign in</button>
         </form>
       </div>
@@ -86,15 +105,13 @@
     </aside>
 
     <main class="main" id="main">
-      <header class="topbar">
-        <div class="topbar-lead">
-          <span id="page-name">Overview</span>
-          <span class="topbar-sub" id="page-sub"></span>
-        </div>
-      </header>
       <p id="app-status" class="status" role="status" aria-live="polite"></p>
       <section id="dashboard" class="view">
         <header class="page-heading dashboard-heading"><div><h1 id="greeting">Welcome</h1><p>Plan your next study session and track your progress.</p></div><a class="button ghost small-button" href="/api/report" download>Export report</a></header>
+        <div class="next-step" data-next-step>
+          <span class="next-step-label">Do this next</span>
+          <span class="next-step-text" id="dashboard-next-step">Press <strong>Continue</strong> to start a practice quiz on the topic you need most.</span>
+        </div>
         <div class="hero">
           <div>
             <h2 id="focus-title">Ready for your next exam?</h2>
@@ -128,6 +145,11 @@
 
       <section id="materials" class="view" hidden>
         <header class="page-heading"><h1>Learning materials</h1><p>Store slides, readings, and notes in easy-to-find folders.</p></header>
+        <div class="next-step" data-next-step>
+          <span class="next-step-label">Do this next</span>
+          <span class="next-step-text" id="materials-next-step">Upload one file — then pick its topic so practice questions match it.</span>
+          <a class="button ghost small-button" href="#practice">Start practicing</a>
+        </div>
         <article class="card upload-card">
           <h2>Upload study material</h2>
           <p class="muted">Keep your slides and notes tidy in one place.</p>
@@ -154,11 +176,12 @@
             <label>Save in folder <select id="upload-folder-select" name="folder"><option value="Others">Others</option></select></label>
             <p class="muted small">Files without a topic are saved in Others.</p>
             <button class="primary">Save material</button>
+            <progress id="upload-progress" class="upload-progress" aria-label="Uploading material" hidden></progress>
             <p id="upload-status" class="status" role="status" aria-live="polite"></p>
           </form>
         </article>
         <article class="card material-library-card">
-          <div class="card-head"><div><h2>My materials</h2><p class="muted">Drag files between folders to keep everything organised.</p></div></div>
+          <div class="card-head"><div><h2>My materials</h2><p class="muted">Open a folder to see its files, rename the folder, or edit the topics inside it.</p></div></div>
           <form id="folder-form" class="folder-form" novalidate>
             <label>New folder <input name="name" maxlength="60" placeholder="e.g. Biology revision" required></label>
             <button class="button ghost">Create folder</button>
@@ -166,9 +189,8 @@
           <p id="materials-status" class="status" role="status" aria-live="polite"></p>
           <div id="material-folders" class="material-folders"></div>
         </article>
-        <article class="card topic-color-card">
+        <article class="card topic-color-card" hidden aria-hidden="true">
           <h2>Topics and colors</h2>
-          <p class="muted small">Rename a topic or change its label color.</p>
           <div class="topic-color-tools">
             <label>Topic <select id="topic-color-topic"></select></label>
             <label>Title color <span class="color-picker-row"><input id="topic-color-value" type="color" value="#254fc8" aria-label="Pick topic title color"><span id="topic-color-preview" class="pill topic-title">Preview</span></span></label>
@@ -213,10 +235,18 @@
 
       <section id="practice" class="view" hidden>
         <header class="page-heading"><h1>Practice quiz</h1><p>Practice at your pace or use a timer to prepare for exam conditions.</p></header>
+        <div class="next-step" data-next-step>
+          <span class="next-step-label">Do this next</span>
+          <span class="next-step-text" id="practice-next-step">Pick a topic below and press <strong>Start quiz</strong>. That is the fastest way to spot a weak topic.</span>
+        </div>
+        <div class="next-step" data-next-step hidden>
+          <span class="next-step-label">In progress</span>
+          <span class="next-step-text">Answer the current question, then press <strong>Next question</strong> to keep going.</span>
+        </div>
         <article class="card">
           <form id="practice-form" novalidate>
             <p id="practice-topic-status" class="status selected-topic-status" role="status" aria-live="polite">Choose a folder, then choose its quiz topic.</p>
-            <p class="muted small">Open a folder to choose one of its topics. Or select a topic directly below.</p>
+            <p class="muted small">Open a folder to see the topics inside it, then pick the one you want to practise.</p>
             <div id="practice-topic-browser" class="practice-topic-browser" aria-label="Choose a folder, then a quiz topic"></div>
             <div class="form-grid">
               <label>Selected quiz topic <select name="topic" required></select></label>
@@ -263,8 +293,35 @@
 
       <section id="favorites" class="view" hidden>
         <header class="page-heading"><h1>Favorite questions</h1><p>Save questions with the star, then come here to review just your favorites.</p></header>
+        <div class="next-step" data-next-step>
+          <span class="next-step-label">Do this next</span>
+          <span class="next-step-text">Press <strong>Practice favorites</strong> to run a quiz made only from the questions you starred.</span>
+        </div>
         <article class="card">
-          <div class="card-head"><h2>Your saved questions</h2><div class="inline"><label class="compact-field">Sort by <select id="favorite-sort"><option value="newest">Newest</option><option value="mcq">MCQ first</option><option value="fill">Fill-in-the-blank first</option></select></label><button type="button" id="practice-favorites" class="primary">Practice favorites</button></div></div>
+          <div class="card-head">
+            <h2>Your saved questions</h2>
+            <div class="inline">
+              <label class="compact-field">Topic
+                <select id="favorite-topic-filter">
+                  <option value="">All topics</option>
+                </select>
+              </label>
+              <label class="compact-field">Sort by
+                <select id="favorite-sort">
+                  <option value="newest">Newest</option>
+                  <option value="mcq">MCQ first</option>
+                  <option value="fill">Fill-in-the-blank first</option>
+                </select>
+              </label>
+              <button type="button" id="practice-favorites" class="primary">Practice favorites</button>
+            </div>
+          </div>
+          <label class="grow">Search
+            <span class="search-wrap">
+              <span class="search-icon" aria-hidden="true">⌕</span>
+              <input id="favorite-search" type="search" placeholder="Search your saved questions" autocomplete="off">
+            </span>
+          </label>
           <p id="favorites-status" class="status" role="status" aria-live="polite"></p>
           <div id="favorite-list" class="list bank-list"></div>
         </article>
@@ -272,11 +329,36 @@
 
       <section id="history" class="view" hidden>
         <header class="page-heading"><h1>Quiz history</h1><p>See your saved attempts and scores.</p></header>
-        <article class="card"><h2>Recent attempts</h2><div id="history-list" class="list"></div></article>
+        <div class="next-step" data-next-step>
+          <span class="next-step-label">Do this next</span>
+          <span class="next-step-text">Open an attempt below to see which questions you missed, then fix them in the mistake notebook.</span>
+        </div>
+        <article class="card">
+          <div class="card-head">
+            <h2>Recent attempts</h2>
+            <label class="compact-field">Filter by topic
+              <select id="history-topic-filter">
+                <option value="">All topics</option>
+              </select>
+            </label>
+          </div>
+          <label class="grow">Search
+            <span class="search-wrap">
+              <span class="search-icon" aria-hidden="true">⌕</span>
+              <input id="history-search" type="search" placeholder="Search by topic or question" autocomplete="off">
+            </span>
+          </label>
+          <p id="history-status" class="status" role="status" aria-live="polite"></p>
+          <div id="history-list" class="list"></div>
+        </article>
       </section>
 
       <section id="mistakes" class="view" hidden>
         <header class="page-heading"><h1>Mistake notebook</h1><p>Review missed questions, compare your answer with the correct one, and ask for an explanation.</p></header>
+        <div class="next-step" data-next-step>
+          <span class="next-step-label">Do this next</span>
+          <span class="next-step-text">Filter by topic, open a missed question, then press <strong>Explain with AI tutor</strong> to see it a second way.</span>
+        </div>
         <article class="card">
           <div class="card-head">
             <h2>Missed questions</h2>
@@ -304,6 +386,10 @@
 
       <section id="tutor" class="view" hidden>
         <header class="page-heading"><h1>AI tutor</h1><p>Understand the idea, see an example, and leave with a useful study tip.</p></header>
+        <div class="next-step" data-next-step>
+          <span class="next-step-label">Do this next</span>
+          <span class="next-step-text">Type one question about the topic you are revising. Follow-up questions in the same chat keep the explanation focused.</span>
+        </div>
         <div class="tutor-toolbar">
           <button type="button" id="tutor-new-chat" class="button ghost">New chat</button>
           <button type="button" id="tutor-history-open" class="button ghost">Search chats</button>
