@@ -737,6 +737,87 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   .auth-slide, .showcase-dots button { transition-duration: .01ms !important; }
 }
 
+/* Reward themes recolor the existing controls without changing the layout. */
+:root[data-reward-theme="ocean"] { --blue: #087e8b; --blue-ink: #075e68; --blue-soft: #e1f5f6; --accent: #a7ece1; }
+:root[data-reward-theme="violet"] { --blue: #7046a8; --blue-ink: #553281; --blue-soft: #f0eafa; --accent: #ddc6fb; }
+:root[data-reward-theme="coral"] { --blue: #c24d48; --blue-ink: #913733; --blue-soft: #fff0ec; --accent: #ffc7ae; }
+:root[data-reward-theme="forest"] { --blue: #39744a; --blue-ink: #285b38; --blue-soft: #e8f5eb; --accent: #c5ef9a; }
+
+.profile-actions { min-width: 0; }
+.avatar.has-photo { background-position: center; background-size: cover; color: transparent; }
+.profile-actions .link-button { min-height: 30px; font-size: .82rem; }
+.upcoming-exam-card { margin: 1rem 0; }
+.upcoming-exam-title { display: block; font-size: 1.05rem; }
+.achievement-summary { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; margin-bottom: 1.2rem; padding: 1rem; background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.achievement-summary > div:first-child { display: grid; gap: .2rem; }
+.achievement-summary > div:first-child strong { font-size: 1.5rem; color: var(--blue-ink); }
+.eyebrow { color: var(--muted); font-size: .72rem; font-weight: 750; letter-spacing: .12em; }
+.reward-picker { display: flex; align-items: end; gap: .5rem; flex-wrap: wrap; }
+.reward-picker label { flex-basis: 100%; font-size: .82rem; }
+.reward-picker select { min-width: 150px; }
+.achievement { position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .15rem .55rem; }
+.achievement-icon { grid-row: span 2; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; color: var(--muted); background: var(--line); font-size: 1.1rem; }
+.achievement[data-earned="true"] .achievement-icon { color: var(--blue-ink); background: var(--accent); }
+.achievement p { grid-column: 2; margin: 0; }
+
+.calendar-card { overflow: hidden; }
+.calendar-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.calendar-toolbar h2 { margin: 0; text-align: center; }
+.calendar-weekdays, .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.calendar-weekdays { margin-top: 1rem; color: var(--muted); font-size: .78rem; font-weight: 700; text-align: center; }
+.calendar-weekdays span { padding: .65rem .2rem; }
+.calendar-grid { border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.calendar-day { min-width: 0; min-height: 88px; padding: .45rem; display: flex; flex-direction: column; align-items: stretch; gap: .35rem; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; color: var(--ink); background: var(--card); text-align: left; }
+.calendar-day:hover { background: var(--blue-soft); }
+.calendar-day.outside-month { color: var(--muted); background: var(--soft); }
+.calendar-day.is-selected { outline: 2px solid var(--blue); outline-offset: -2px; background: var(--blue-soft); }
+.calendar-day.is-today .calendar-day-number { display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; color: var(--accent-ink); background: var(--accent); font-weight: 800; }
+.calendar-day-events { display: grid; gap: .2rem; overflow: hidden; }
+.calendar-event-chip { display: block; overflow: hidden; padding: .16rem .3rem; border-radius: 4px; font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
+.exam-chip { color: var(--danger); background: var(--danger-soft); }
+.study-chip { color: var(--blue-ink); background: var(--blue-soft); }
+.calendar-more { color: var(--muted); font-size: .68rem; }
+.calendar-layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 1rem; margin-top: 1rem; }
+.calendar-layout > .card { min-width: 0; }
+.schedule-day-events { display: grid; gap: .75rem; }
+.schedule-event-card { padding: .85rem; border: 1px solid var(--line); border-left: 4px solid var(--blue); border-radius: var(--radius-sm); }
+.schedule-event-card.event-exam { border-left-color: var(--danger); }
+.schedule-event-heading { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.event-kind { font-size: .7rem; font-weight: 800; letter-spacing: .08em; color: var(--blue-ink); }
+.event-exam .event-kind { color: var(--danger); }
+.schedule-event-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.schedule-event-card h3 { margin: .45rem 0; }
+.schedule-event-card p { margin: .35rem 0 .7rem; white-space: pre-wrap; }
+.schedule-event-actions { margin-top: .7rem; }
+
+@media (max-width: 760px) {
+  .calendar-layout { grid-template-columns: 1fr; }
+  .calendar-day { min-height: 68px; padding: .3rem; }
+  .calendar-event-chip { font-size: .62rem; }
+}
+@media (max-width: 480px) {
+  .calendar-toolbar { justify-content: center; }
+  .calendar-toolbar h2 { flex: 1 0 100%; order: -1; }
+  .calendar-day { min-height: 53px; }
+  .calendar-event-chip { display: none; }
+  .calendar-day-events:has(.calendar-event-chip) { width: .4rem; height: .4rem; border-radius: 50%; background: var(--blue); }
+  .achievement-summary { align-items: stretch; flex-direction: column; }
+  .reward-picker { align-items: stretch; }
+}
+
+/* Achievement cards are grouped by the kind of learning they reward. */
+.achievements { grid-template-columns: 1fr; gap: 1rem; }
+.achievement-group { min-width: 0; }
+.achievement-group-heading { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; margin-bottom: .55rem; }
+.achievement-group-heading h3 { margin: 0; font-size: 1rem; }
+.achievement-group-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
+@media (max-width: 900px) {
+  .achievement-group-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .achievement-group-cards { grid-template-columns: 1fr; }
+}
+
 /* ---------- Mistake notebook ---------- */
 
 .mistake-card { display: grid; gap: .7rem; padding: 1rem; border: 1px solid var(--line); border-radius: 13px; background: var(--soft); margin-bottom: .8rem; }

@@ -1,5 +1,6 @@
 package fop;
 
+/** Applies account, question-bank, AI question-generation, and quiz rules using plain arrays. */
 public class QuizManager {
     private User[] users = new User[10];
     private int userCount = 0;
@@ -38,6 +39,7 @@ public class QuizManager {
 
     // ==================== SIGN UP & LOGIN ====================
 
+    /** Validates and adds a unique learner account. */
     public User signUp(String userId, String name, String password) throws InvalidQuizInputException {
         if (userId == null || userId.trim().isEmpty() ||
             name == null || name.trim().isEmpty() ||
@@ -64,6 +66,7 @@ public class QuizManager {
         users[userCount++] = u;
     }
 
+    /** Finds an account and verifies its password before returning it. */
     public User login(String userId, String password) throws InvalidQuizInputException {
         for (int i = 0; i < userCount; i++) {
             if (users[i].getUserId().equalsIgnoreCase(userId.trim())) {
@@ -162,6 +165,7 @@ public class QuizManager {
         return filtered;
     }
 
+    /** Removes a question by shifting the remaining array entries. */
     public void deleteQuestion(String questionId) throws InvalidQuizInputException {
         int foundIndex = -1;
         for (int i = 0; i < questionCount; i++) {
@@ -201,13 +205,14 @@ public class QuizManager {
         return String.format("Q%03d", number + 1);
     }
 
-    // ==================== GEMINI AI SLIDE GENERATOR ====================
+    // ==================== AI QUESTION GENERATOR ====================
 
     public int generateQuestionsFromSlides(String topic, String slideContent, int numQuestions, AIHelper aiHelper)
             throws AIServiceException, InvalidQuizInputException {
         return generateFromMaterial(topic, slideContent, null, numQuestions, aiHelper);
     }
 
+    /** Asks AI for material-based questions and adds only valid parsed questions. */
     public int generateFromMaterial(String topic, String text, byte[] pdf, int count, AIHelper aiHelper)
             throws InvalidQuizInputException, AIServiceException {
         return generateFromMaterial(topic, text, pdf, count, null, aiHelper);
@@ -247,8 +252,8 @@ public class QuizManager {
                 + "MCQ|Question|Option A|Option B|Option C|Option D|B\n"
                 + "FILL|Sentence with _____ blank|Short answer\n"
                 + "Topic label: " + topic + "\n"
-                + (attachment == null ? "Source text:\n" + text : "Source: attached study material.");
-        String[] lines = (attachment == null ? aiHelper.ask(prompt) : aiHelper.ask(prompt, attachment, mimeType)).split("\\R");
+                + (attachment == null ? "Source text:\n" + text : "Use the attached PDF or image as the only source material.");
+        String[] lines = aiHelper.ask(prompt, attachment, mimeType).split("\\R");
         String[][] accepted = new String[count][];
         int found = 0;
         int mcqFound = 0;
@@ -277,10 +282,10 @@ public class QuizManager {
         }
         if (found == 0) {
             throw new AIServiceException(mcqOnly
-                    ? "Gemini returned no usable multiple-choice questions. Try clearer or shorter material."
+                    ? "ILMU AI returned no usable multiple-choice questions. Try clearer or shorter material."
                     : fillOnly
-                    ? "Gemini returned no usable fill-in-the-blank questions. Try clearer or shorter material."
-                    : "Gemini returned no usable questions. Try clearer or shorter material.");
+                    ? "ILMU AI returned no usable fill-in-the-blank questions. Try clearer or shorter material."
+                    : "ILMU AI returned no usable questions. Try clearer or shorter material.");
         }
         for (int i = 0; i < found; i++) {
             String[] p = accepted[i];

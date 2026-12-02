@@ -23,3 +23,13 @@ FILL|Q022|math1|The result of a division of numbers is usually called the _____|
 MCQ|Q023|math1|What is the standard form of a linear equation?|y equals mx plus c|ax squared plus bx plus c equals 0|m equals yc plus x|x equals my plus c|A
 FILL|Q024|math1|Two or more positive integers that have a GCD of 1 are said to be relatively prime or _____|co-prime
 MCQ|Q025|math1|Which of the following is not listed as a common method used to solve systems of linear equations?|Substitution Method|Elimination Method|Matrix Methods|Quadratic Formula|D
+MCQ|Q026|math|What sampling method was used to select the 80 PASUM students?|Simple random sampling|Voluntary response sampling|Stratified sampling|Systematic sampling|B
+MCQ|Q027|math|Which theorem justifies using the Z-test because n=80 exceeds 30?|Law of Large Numbers|Bayes' Theorem|Central Limit Theorem|Chebyshev's Inequality|C
+FILL|Q028|math|In the hypothesis test, the alternative hypothesis H₁ states that μ is _____ 2 hours.|less than
+MCQ|Q029|math|What was the calculated Z test statistic for the hypothesis test?|-1.645|1.96|6.318|0.05|C
+FILL|Q030|math|The 95% confidence interval for the true average daily music listening time is between 3.77 hours and _____ hours.|5.36
+MCQ|Q031|math|What sampling method was used to distribute the survey link to students?|Simple random sampling|Voluntary response sampling|Systematic sampling|Stratified sampling|B
+FILL|Q032|math|The project used a sample size of n = _____ students.|80
+MCQ|Q033|math|According to the Central Limit Theorem, a sample size greater than what value ensures the sampling distribution of the mean is approximately normal?|10|30|50|80|B
+FILL|Q034|math|The 95% confidence interval for the true average daily music listening time lies between 3.77 hours and _____ hours.|5.36
+MCQ|Q035|math|What was the calculated test statistic (Z-value) in the hypothesis test?|1.96|6.318|4.5625|3.6278|B

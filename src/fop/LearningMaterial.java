@@ -14,6 +14,7 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
+/** Validates uploaded learning files and extracts readable DOCX and PPTX text. */
 final class LearningMaterial {
     static final int FILE_LIMIT = 10 * 1024 * 1024;
     static final int TEXT_LIMIT = 150_000;
@@ -37,6 +38,7 @@ final class LearningMaterial {
         return data.length >= 5 && new String(data, 0, 5, StandardCharsets.US_ASCII).equals("%PDF-");
     }
 
+    /** Reads supported text or Office material while enforcing upload limits. */
     static String readText(String extension, byte[] data) throws InvalidQuizInputException {
         if (extension.equals("ppt")) {
             throw new InvalidQuizInputException("Legacy .ppt files are not supported. Convert the presentation to PPTX or PDF and upload it again.");

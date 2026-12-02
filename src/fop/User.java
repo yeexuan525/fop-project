@@ -7,6 +7,7 @@ import java.util.Base64;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
+/** Stores a learner account and checks legacy or salted password records. */
 public class User {
     private static final String HASH_PREFIX = "pbkdf2$";
     private static final int ITERATIONS = 600_000;
@@ -21,6 +22,7 @@ public class User {
         this.password = storedPassword;
     }
 
+    /** Creates an account with a salted password hash for persistent storage. */
     static User register(String userId, String name, String password) {
         byte[] salt = new byte[16];
         RANDOM.nextBytes(salt);
@@ -34,6 +36,7 @@ public class User {
     public String getName() { return name; }
     public String getPassword() { return password; }
 
+    /** Checks an entered password against a legacy value or stored password hash. */
     public boolean checkPassword(String inputPassword) {
         if (inputPassword == null) return false;
         if (!password.startsWith(HASH_PREFIX)) return password.equals(inputPassword);
