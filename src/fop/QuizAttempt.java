@@ -5,6 +5,7 @@ import java.util.Base64;
 
 /** Stores a completed attempt and answer-by-answer review data. */
 public class QuizAttempt {
+    /** Stores one missed question and the learner's submitted and expected answers. */
     public record Mistake(String prompt, String answer, String expected) {}
     public record Review(String prompt, String answer, String expected, boolean correct) {}
 
@@ -44,6 +45,7 @@ public class QuizAttempt {
     public Review[] getReviews() { return reviews; }
     public void setTopic(String topic) { this.topic = topic; }
 
+    /** Restores an attempt from its backward-compatible pipe-delimited record. */
     static QuizAttempt fromFile(String line) {
         String[] parts = line.split("\\|", -1);
         int reviewMarker = -1;

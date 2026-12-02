@@ -67,6 +67,7 @@
       <div class="brand"><span class="brand-symbol" aria-hidden="true">✦</span> Study Tutor</div>
       <nav aria-label="Study workspace">
         <a href="#dashboard" data-page="dashboard"><span aria-hidden="true">▦</span> Overview</a>
+        <a href="#schedule" data-page="schedule"><span aria-hidden="true">▦</span> Calendar</a>
         <a href="#materials" data-page="materials"><span aria-hidden="true">▤</span> Materials</a>
         <a href="#practice" data-page="practice"><span aria-hidden="true">▷</span> Practice</a>
         <a href="#history" data-page="history"><span aria-hidden="true">◷</span> History</a>
@@ -80,7 +81,7 @@
         </button>
         <div class="profile">
           <div id="avatar" class="avatar" aria-hidden="true"></div>
-          <div><strong id="profile-name"></strong><button id="signout" class="link-button">Sign out</button></div>
+          <div class="profile-actions"><strong id="profile-name"></strong><button id="change-avatar" class="link-button" type="button">Change photo</button><input id="avatar-file" type="file" accept="image/png,image/jpeg,image/webp" hidden><button id="signout" class="link-button">Sign out</button></div>
         </div>
       </div>
     </aside>
@@ -103,6 +104,10 @@
           </div>
           <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span>✦</span></div>
         </div>
+        <article class="card upcoming-exam-card">
+          <div class="card-head"><div><h2>Upcoming exam</h2><p id="upcoming-exam-copy" class="muted">Add an exam to your calendar to see it here.</p></div><button class="button ghost small-button" type="button" id="open-calendar">Open calendar</button></div>
+          <div id="upcoming-exam"></div>
+        </article>
         <div class="metrics">
           <article class="card metric"><span>Completed quizzes</span><strong id="metric-attempts">0</strong></article>
           <article class="card metric"><span>Marks earned</span><strong id="metric-accuracy">—</strong></article>
@@ -121,9 +126,48 @@
           </article>
         </div>
         <article class="card">
-          <h2>Achievements</h2>
+          <div class="achievement-summary">
+            <div><span class="eyebrow">STUDY POINTS</span><strong><span id="achievement-points">0</span> XP</strong><p id="reward-status" class="muted small">Earn achievements to unlock profile themes.</p></div>
+            <div class="reward-picker"><label for="reward-theme">Profile theme</label><select id="reward-theme"><option value="default">Default · 0 XP</option></select><button class="button ghost" id="apply-reward-theme" type="button">Apply theme</button></div>
+          </div>
+          <h2>Achievements &amp; rewards</h2>
           <div id="achievements" class="achievements"></div>
         </article>
+      </section>
+
+      <section id="schedule" class="view" hidden>
+        <header class="page-heading"><h1>Study calendar</h1><p>Plan study sessions and keep exam dates in view.</p></header>
+        <article class="card calendar-card">
+          <div class="calendar-toolbar">
+            <div class="inline"><button class="button ghost" id="calendar-previous" type="button" aria-label="Previous month">←</button><button class="button ghost" id="calendar-today" type="button">Today</button><button class="button ghost" id="calendar-next" type="button" aria-label="Next month">→</button></div>
+            <h2 id="calendar-month-title"></h2>
+            <button class="button ghost" id="enable-reminders" type="button">Enable reminders</button>
+          </div>
+          <p id="calendar-reminder-status" class="muted small">Browser reminders appear while this website is open.</p>
+          <div class="calendar-weekdays" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+          <div id="calendar-grid" class="calendar-grid" role="grid" aria-label="Study calendar"></div>
+        </article>
+        <div class="calendar-layout">
+          <article class="card">
+            <h2 id="schedule-form-title">Add an event</h2>
+            <form id="schedule-form" novalidate>
+              <label>Title <input name="title" maxlength="120" placeholder="e.g. Biology final exam" required></label>
+              <div class="form-grid">
+                <label>Type <select name="type"><option value="exam">Exam</option><option value="study">Study task</option></select></label>
+                <label>Date <input name="date" type="date" required></label>
+                <label>Time <input name="time" type="time" value="09:00" required></label>
+                <label>Remind me <select name="reminder"><option value="0">At event time</option><option value="15">15 minutes before</option><option value="60">1 hour before</option><option value="1440">1 day before</option></select></label>
+              </div>
+              <label>Notes (optional) <textarea name="notes" rows="3" maxlength="500" placeholder="Topics to revise, venue, or what to bring"></textarea></label>
+              <div class="inline"><button class="primary" id="schedule-save">Add to calendar</button><button class="button ghost" id="schedule-cancel-edit" type="button" hidden>Cancel edit</button></div>
+              <p id="schedule-status" class="status" role="status" aria-live="polite"></p>
+            </form>
+          </article>
+          <article class="card">
+            <div class="card-head"><div><h2 id="schedule-selected-date"></h2><p class="muted">Events for this day</p></div><button class="button ghost small-button" id="add-day-event" type="button">＋ Add event</button></div>
+            <div id="schedule-day-events" class="schedule-day-events"></div>
+          </article>
+        </div>
       </section>
 
       <section id="materials" class="view" hidden>
@@ -155,6 +199,31 @@
             <p class="muted small">Files without a topic are saved in Others.</p>
             <button class="primary">Save material</button>
             <p id="upload-status" class="status" role="status" aria-live="polite"></p>
+          </form>
+        </article>
+        <article class="card">
+          <h2>Generate a quiz from study material</h2>
+          <p class="muted">ILMU AI creates questions from text. For PDF or image notes, paste extracted text below.</p>
+          <form id="generate-form">
+            <div class="form-grid">
+              <label>Topic <input name="topic" maxlength="100" placeholder="e.g. Java inheritance" required></label>
+              <label>Number of questions <input name="count" type="number" min="1" max="20" value="5" required></label>
+            </div>
+            <label>Question type
+              <select name="type">
+                <option value="mixed">Mixed</option>
+                <option value="mcq">Multiple choice</option>
+                <option value="fill">Fill in the blank</option>
+              </select>
+            </label>
+            <label>Learning material file
+              <input name="material" type="file" accept=".docx,.pptx,.txt">
+            </label>
+            <label>Or paste extracted notes
+              <textarea name="notes" rows="5" maxlength="150000" placeholder="Paste notes or text extracted from a PDF or image"></textarea>
+            </label>
+            <button class="primary" id="generate-submit">Generate questions</button>
+            <p id="generate-status" class="status" role="status" aria-live="polite"></p>
           </form>
         </article>
         <article class="card material-library-card">

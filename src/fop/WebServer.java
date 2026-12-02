@@ -19,10 +19,13 @@ import java.util.UUID;
 
 import static fop.AIHelper.quote;
 
+/** Serves the study website and routes browser requests through Java business logic. */
 public class WebServer {
     private static final QuizManager MANAGER = new QuizManager();
     private static final FileManager FILES = new FileManager();
     private static final AIHelper AI = new AIHelper();
+    private static final ScheduleManager SCHEDULE = new ScheduleManager();
+    private static final AvatarStore AVATARS = new AvatarStore();
     private static final long SESSION_LIFETIME = 8 * 60 * 60 * 1000L;
     /** Longest practice timer offered in the UI: 1 hour. */
     private static final int MAX_SECONDS = 3600;
@@ -48,6 +51,7 @@ public class WebServer {
     private static int chatTurnCount;
 
     private static final class Session {
+        /** Keeps the signed-in learner and their current in-progress practice session. */
         final String token = UUID.randomUUID().toString();
         final User user;
         final long expires = System.currentTimeMillis() + SESSION_LIFETIME;
@@ -56,6 +60,7 @@ public class WebServer {
     }
 
     private static final class Practice {
+        /** Keeps answers and timing state on the Java server until the attempt is saved. */
         final String id = UUID.randomUUID().toString();
         final String topic;
         final Question[] questions;
@@ -73,12 +78,15 @@ public class WebServer {
         boolean expired() { return deadline != 0 && System.currentTimeMillis() >= deadline; }
     }
 
+    /** Loads saved data and starts the local website server. */
     public static void main(String[] args) throws IOException {
         FILES.loadAllData(MANAGER);
         loadFavorites();
         loadMaterials();
         loadFolders();
         loadChatTurns();
+        SCHEDULE.load();
+        AVATARS.load();
         int port = args.length == 0 ? 8080 : Integer.parseInt(args[0]);
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", WebServer::serveFrontend);
@@ -783,7 +791,7 @@ public class WebServer {
         String route = exchange.getRequestURI().getPath().substring(5);
         String method = exchange.getRequestMethod();
         boolean get = switch (route) {
-            case "me", "questions", "progress", "report", "favorites", "materials", "ai-history" -> true;
+            case "me", "questions", "progress", "report", "favorites", "materials", "ai-history", "schedule" -> true;
             default -> false;
         };
         if (!method.equals(get ? "GET" : "POST")) {
@@ -812,6 +820,27 @@ public class WebServer {
             String query = exchange.getRequestURI().getRawQuery();
             switch (route) {
                 case "me" -> json(exchange, userJson(session.user));
+                case "schedule" -> json(exchange, SCHEDULE.toJson(session.user.getUserId()));
+                case "schedule-create" -> {
+                    json(exchange, saveScheduleEvent(exchange, session, null));
+                }
+                case "schedule-update" -> {
+                    json(exchange, saveScheduleEvent(exchange, session, getParam(query, "id")));
+                }
+                case "schedule-delete" -> {
+                    SCHEDULE.delete(session.user.getUserId(), getParam(query, "id"));
+                    json(exchange, SCHEDULE.toJson(session.user.getUserId()));
+                }
+                case "avatar" -> {
+                    String mime = exchange.getRequestHeaders().getFirst("Content-Type");
+                    if (mime == null || !(mime.equals("image/png") || mime.equals("image/jpeg") || mime.equals("image/webp"))) {
+                        throw new InvalidQuizInputException("Choose a PNG, JPG or WebP profile picture.");
+                    }
+                    byte[] image = readBytes(exchange, 512 * 1024);
+                    if (!isImage(image, mime)) throw new InvalidQuizInputException("The picture does not match its file type.");
+                    AVATARS.save(session.user.getUserId(), mime, image);
+                    json(exchange, userJson(session.user));
+                }
                 case "logout" -> {
                     for (int i = 0; i < sessionCount; i++) {
                         if (sessions[i] == session) removeSession(i);
@@ -977,7 +1006,25 @@ public class WebServer {
     }
 
     private static String userJson(User user) {
-        return "{\"id\":" + quote(user.getUserId()) + ",\"name\":" + quote(user.getName()) + "}";
+        return "{\"id\":" + quote(user.getUserId()) + ",\"name\":" + quote(user.getName())
+                + ",\"avatar\":" + quote(AVATARS.getDataUrl(user.getUserId())) + "}";
+    }
+
+    /** Reads and validates the form for creating or updating a calendar entry. */
+    private static String saveScheduleEvent(HttpExchange exchange, Session session, String id)
+            throws IOException, InvalidQuizInputException {
+        String form = readText(exchange, 8192);
+        String title = getParam(form, "title");
+        String notes = getParam(form, "notes");
+        String date = getParam(form, "date");
+        String time = getParam(form, "time");
+        String type = getParam(form, "type");
+        int reminder;
+        try { reminder = Integer.parseInt(getParam(form, "reminder")); }
+        catch (NumberFormatException e) { throw new InvalidQuizInputException("Choose a valid reminder time."); }
+        if (id == null) SCHEDULE.create(session.user.getUserId(), title, notes, date, time, type, reminder);
+        else SCHEDULE.update(session.user.getUserId(), id, title, notes, date, time, type, reminder);
+        return SCHEDULE.toJson(session.user.getUserId());
     }
 
     private static void generate(HttpExchange exchange, String query, String userId)

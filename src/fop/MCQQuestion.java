@@ -1,5 +1,6 @@
 package fop;
 
+/** Represents a multiple-choice question with four answer options. */
 public class MCQQuestion extends Question {
     private String[] options; // Plain array of 4 choices (A, B, C, D)
 
@@ -12,6 +13,7 @@ public class MCQQuestion extends Question {
     public String[] getOptions() { return options; }
 
     @Override
+    /** Returns the one-mark value assigned to multiple-choice questions. */
     public int getPoints() {
         return 1;
     }
@@ -26,6 +28,7 @@ public class MCQQuestion extends Question {
     }
 
     @Override
+    /** Serializes this question using the question-bank text-file format. */
     public String toFileString() {
         return "MCQ|" + getQuestionId() + "|" + getTopic() + "|" + getPrompt() + "|"
              + options[0] + "|" + options[1] + "|" + options[2] + "|" + options[3] + "|"

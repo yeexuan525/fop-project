@@ -7,12 +7,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
+/** Loads and saves accounts, questions, attempts, and study reports as text files. */
 public class FileManager {
     private static final String USERS_FILE = "users.txt";
     private static final String QUESTIONS_FILE = "questions.txt";
     private static final String RESULTS_FILE = "results.txt";
     private static final String REPORT_FILE = "study_report.txt";
 
+    /** Restores all saved application data when a program starts. */
     public void loadAllData(QuizManager manager) {
         loadUsers(manager);
         loadQuestions(manager);
@@ -111,6 +113,7 @@ public class FileManager {
         writeLines(QUESTIONS_FILE, manager.getQuestionCount(), i -> manager.getQuestions()[i].toFileString());
     }
 
+    /** Saves a completed attempt before adding it to the in-memory array. */
     public void recordAttempt(QuizManager manager, QuizAttempt attempt) throws IOException {
         writeAttempts(manager, attempt);
         manager.addAttempt(attempt);
@@ -141,6 +144,7 @@ public class FileManager {
         }
     }
 
+    /** Writes a text report containing the selected learner's quiz history. */
     public String exportStudyReport(QuizManager manager, String userId) throws IOException {
         try (PrintWriter out = new PrintWriter(new FileWriter(REPORT_FILE, StandardCharsets.UTF_8))) {
             out.println("=== PERSONAL STUDY PROGRESS REPORT ===");

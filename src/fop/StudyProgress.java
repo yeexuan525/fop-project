@@ -2,11 +2,12 @@ package fop;
 
 import java.util.Arrays;
 import java.util.Comparator;
-
 import static fop.AIHelper.quote;
 
+/** Summarizes a learner's saved attempts into heatmap and history JSON. */
 final class StudyProgress {
     private static final class Topic {
+        /** Accumulates earned marks and attempts for one topic. */
         final String name;
         long earned;
         long possible;
@@ -15,6 +16,7 @@ final class StudyProgress {
         int percent() { return (int) Math.round(100.0 * earned / possible); }
     }
 
+    /** Calculates per-topic accuracy, recommendations, and recent attempts. */
     static String forUser(QuizManager manager, String userId) {
         QuizAttempt[] attempts = manager.getAttempts();
         Topic[] topics = new Topic[manager.getAttemptCount()];
@@ -23,6 +25,7 @@ final class StudyProgress {
         int perfectCount = 0;
         long marks = 0;
         long possible = 0;
+        long answeredCount = 0;
         StringBuilder history = new StringBuilder("[");
         for (int i = manager.getAttemptCount() - 1; i >= 0; i--) {
             QuizAttempt attempt = attempts[i];
@@ -44,6 +47,7 @@ final class StudyProgress {
             topic.attempts++;
             marks += attempt.getScore();
             possible += attempt.getTotalQuestions();
+            answeredCount += attempt.getTotalQuestions();
             if (attempt.getScore() == attempt.getTotalQuestions()) perfectCount++;
             if (attemptCount++ > 0) history.append(',');
             history.append(attemptJson(attempt));
@@ -62,7 +66,8 @@ final class StudyProgress {
             heatmap.append("{\"name\":").append(quote(topic.name)).append(",\"percent\":").append(percent)
                     .append(",\"attempts\":").append(topic.attempts).append(",\"recommendation\":").append(quote(action)).append('}');
         }
-        return "{\"attemptCount\":" + attemptCount + ",\"perfectCount\":" + perfectCount + ",\"accuracy\":"
+        return "{\"attemptCount\":" + attemptCount + ",\"perfectCount\":" + perfectCount
+                + ",\"answeredCount\":" + answeredCount + ",\"accuracy\":"
                 + (possible == 0 ? "null" : Math.round(100.0 * marks / possible))
                 + ",\"topics\":" + heatmap.append(']') + ",\"history\":" + history.append(']') + "}";
     }

@@ -47,6 +47,15 @@ let activeChatId = newChatId();
 let currentTurns = [];
 let tutorHistory = [];
 let currentPage = "";
+let scheduleEvents = [];
+const localDateKey = date => {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+};
+let selectedCalendarDate = localDateKey(new Date());
+let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let editingEventId = "";
+let reminderInterval = 0;
 
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
@@ -221,6 +230,7 @@ function toast(message, kind = "ok", options = {}) {
 
 const pageSubtitles = {
   dashboard: "",
+  schedule: "Plan study time and track exams",
   materials: "Turn material into practice",
   practice: "Test what you know",
   history: "Every attempt you have saved",
@@ -230,7 +240,7 @@ const pageSubtitles = {
 };
 
 const pageTitles = {
-  dashboard: "Overview", materials: "Learning materials", practice: "Practice quiz",
+  dashboard: "Overview", schedule: "Calendar", materials: "Learning materials", practice: "Practice quiz",
   history: "Quiz history", mistakes: "Mistake notebook", favorites: "Favorites", tutor: "AI tutor"
 };
 
@@ -422,7 +432,7 @@ async function enterWorkspace(account) {
   user = account;
   loadTopicColors();
   byId("profile-name").textContent = user.name;
-  byId("avatar").textContent = Array.from(user.name.trim())[0]?.toUpperCase() || "?";
+  setAvatar(user.avatar, user.name);
   byId("greeting").textContent = "Welcome, " + user.name;
   byId("auth").hidden = true;
   byId("workspace").hidden = false;
@@ -431,11 +441,19 @@ async function enterWorkspace(account) {
   window.scrollTo({ top: 0, behavior: "instant" });
   document.activeElement?.blur?.();
   try {
-    await Promise.all([refreshBank(), refreshProgress(), refreshMaterials(), refreshTutorHistory()]);
+    await Promise.all([refreshBank(), refreshProgress(), refreshMaterials(), refreshTutorHistory(), refreshSchedule()]);
     await refreshFavorites();
   } catch (error) {
     status("app-status", error.message, true);
   }
+}
+
+/** Shows the saved profile picture or the learner's initial when no picture exists. */
+function setAvatar(dataUrl, name = user?.name || "") {
+  const avatar = byId("avatar");
+  avatar.textContent = dataUrl ? "" : (Array.from(name.trim())[0]?.toUpperCase() || "?");
+  avatar.style.backgroundImage = dataUrl ? "url(\"" + dataUrl + "\")" : "";
+  avatar.classList.toggle("has-photo", Boolean(dataUrl));
 }
 
 byId("signout").addEventListener("click", async () => {
@@ -445,6 +463,22 @@ byId("signout").addEventListener("click", async () => {
   } catch (error) {
     status("app-status", error.message, true);
   }
+});
+
+byId("change-avatar").addEventListener("click", () => byId("avatar-file").click());
+byId("avatar-file").addEventListener("change", async event => {
+  const file = event.currentTarget.files[0];
+  event.currentTarget.value = "";
+  if (!file) return;
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 512 * 1024) {
+    toast("Choose a PNG, JPG or WebP image no larger than 512 KB.", "error");
+    return;
+  }
+  try {
+    user = await api("avatar", { method: "POST", body: file, headers: { "Content-Type": file.type } });
+    setAvatar(user.avatar, user.name);
+    toast("Profile photo updated.");
+  } catch (error) { toast(error.message, "error"); }
 });
 
 /* ------------------------------------------------------------------ */
@@ -638,6 +672,207 @@ async function refreshMaterials() {
   materialData = result;
   renderMaterials(result);
 }
+
+/* ------------------------------------------------------------------ */
+/* Calendar and local reminders                                       */
+/* ------------------------------------------------------------------ */
+
+async function refreshSchedule() {
+  const result = await api("schedule");
+  scheduleEvents = Array.isArray(result.events) ? result.events : [];
+  if (!byId("schedule-form").elements.date.value) byId("schedule-form").elements.date.value = selectedCalendarDate;
+  renderCalendar();
+  renderSelectedDay();
+  renderUpcomingExam();
+  checkScheduleReminders();
+  clearInterval(reminderInterval);
+  reminderInterval = window.setInterval(checkScheduleReminders, 30_000);
+}
+
+function eventsOn(date) {
+  return scheduleEvents.filter(item => item.date === date).sort((a, b) => a.time.localeCompare(b.time));
+}
+
+function renderCalendar() {
+  byId("calendar-month-title").textContent = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(calendarMonth);
+  const grid = byId("calendar-grid");
+  grid.replaceChildren();
+  const first = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
+  const offset = (first.getDay() + 6) % 7;
+  const start = new Date(first.getFullYear(), first.getMonth(), 1 - offset);
+  for (let index = 0; index < 42; index++) {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
+    const key = localDateKey(date);
+    const dayEvents = eventsOn(key);
+    const button = element("button", "", "calendar-day");
+    button.type = "button";
+    button.dataset.date = key;
+    button.setAttribute("role", "gridcell");
+    button.setAttribute("aria-label", new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(date)
+      + (dayEvents.length ? ", " + dayEvents.length + " event" + (dayEvents.length === 1 ? "" : "s") : ""));
+    if (date.getMonth() !== calendarMonth.getMonth()) button.classList.add("outside-month");
+    if (key === localDateKey(new Date())) button.classList.add("is-today");
+    if (key === selectedCalendarDate) button.classList.add("is-selected");
+    const number = element("span", String(date.getDate()), "calendar-day-number");
+    button.append(number);
+    const eventDots = element("span", "", "calendar-day-events");
+    for (const item of dayEvents.slice(0, 2)) {
+      eventDots.append(element("span", item.title, "calendar-event-chip " + (item.type === "exam" ? "exam-chip" : "study-chip")));
+    }
+    if (dayEvents.length > 2) eventDots.append(element("span", "+" + (dayEvents.length - 2) + " more", "calendar-more"));
+    button.append(eventDots);
+    button.addEventListener("click", () => {
+      selectedCalendarDate = key;
+      byId("schedule-form").elements.date.value = key;
+      renderCalendar();
+      renderSelectedDay();
+    });
+    grid.append(button);
+  }
+}
+
+function renderSelectedDay() {
+  const date = new Date(selectedCalendarDate + "T12:00:00");
+  byId("schedule-selected-date").textContent = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(date);
+  const host = byId("schedule-day-events");
+  host.replaceChildren();
+  const items = eventsOn(selectedCalendarDate);
+  if (!items.length) {
+    host.append(element("p", "No events planned for this day yet.", "muted"));
+    return;
+  }
+  for (const item of items) {
+    const card = element("article", "", "schedule-event-card " + (item.type === "exam" ? "event-exam" : "event-study"));
+    const heading = element("div", "", "schedule-event-heading");
+    heading.append(element("span", item.type === "exam" ? "EXAM" : "STUDY", "event-kind"),
+      element("time", item.time, "schedule-event-time"));
+    card.append(heading, element("h3", item.title));
+    if (item.notes) card.append(element("p", item.notes, "muted"));
+    const actions = element("div", "", "inline schedule-event-actions");
+    actions.append(action("Edit", () => editScheduleEvent(item), "button ghost small-button"));
+    actions.append(action("Delete", async () => {
+      if (!window.confirm("Delete this calendar event?")) return;
+      try {
+        const result = await api("schedule-delete?" + new URLSearchParams({ id: item.id }), post());
+        scheduleEvents = result.events || [];
+        renderCalendar(); renderSelectedDay(); renderUpcomingExam();
+        toast("Event deleted.");
+      } catch (error) { status("schedule-status", error.message, true); }
+    }, "button ghost small-button"));
+    card.append(actions);
+    host.append(card);
+  }
+}
+
+function renderUpcomingExam() {
+  const now = Date.now();
+  const next = scheduleEvents.filter(item => item.type === "exam" && new Date(item.date + "T" + item.time).getTime() >= now)
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+  const host = byId("upcoming-exam");
+  host.replaceChildren();
+  if (!next) {
+    byId("upcoming-exam-copy").textContent = "Add an exam to your calendar to see it here.";
+    return;
+  }
+  const date = new Date(next.date + "T" + next.time);
+  byId("upcoming-exam-copy").textContent = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" }).format(date);
+  host.append(element("strong", next.title, "upcoming-exam-title"));
+  if (next.notes) host.append(element("p", next.notes, "muted small"));
+}
+
+function editScheduleEvent(item) {
+  editingEventId = item.id;
+  const form = byId("schedule-form");
+  form.elements.title.value = item.title;
+  form.elements.notes.value = item.notes;
+  form.elements.date.value = item.date;
+  form.elements.time.value = item.time;
+  form.elements.type.value = item.type;
+  form.elements.reminder.value = String(item.reminderMinutes);
+  byId("schedule-form-title").textContent = "Edit event";
+  byId("schedule-save").textContent = "Save changes";
+  byId("schedule-cancel-edit").hidden = false;
+  form.scrollIntoView({ behavior: "smooth", block: "center" });
+  form.elements.title.focus();
+}
+
+function resetScheduleForm() {
+  editingEventId = "";
+  const form = byId("schedule-form");
+  form.reset();
+  form.elements.date.value = selectedCalendarDate;
+  form.elements.time.value = "09:00";
+  byId("schedule-form-title").textContent = "Add an event";
+  byId("schedule-save").textContent = "Add to calendar";
+  byId("schedule-cancel-edit").hidden = true;
+}
+
+function checkScheduleReminders() {
+  if (!user) return;
+  const now = Date.now();
+  let shown;
+  try { shown = new Set(JSON.parse(localStorage.getItem("study-tutor-reminders:" + user.id) || "[]")); }
+  catch { shown = new Set(); }
+  for (const item of scheduleEvents) {
+    const eventTime = new Date(item.date + "T" + item.time).getTime();
+    const reminderTime = eventTime - Number(item.reminderMinutes || 0) * 60_000;
+    if (now < reminderTime || now > eventTime + 5 * 60_000 || shown.has(item.id)) continue;
+    const title = item.type === "exam" ? "Exam reminder" : "Study reminder";
+    const body = item.title + " · " + new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(eventTime));
+    if ("Notification" in window && Notification.permission === "granted") {
+      const notification = new Notification(title, { body, tag: "study-event-" + item.id });
+      notification.onclick = () => { window.focus(); go("schedule"); };
+    } else toast(title + ": " + item.title, "ok");
+    shown.add(item.id);
+  }
+  try { localStorage.setItem("study-tutor-reminders:" + user.id, JSON.stringify([...shown])); } catch { /* Reminder still appeared this visit. */ }
+}
+
+byId("calendar-previous").addEventListener("click", () => { calendarMonth.setMonth(calendarMonth.getMonth() - 1); renderCalendar(); });
+byId("calendar-next").addEventListener("click", () => { calendarMonth.setMonth(calendarMonth.getMonth() + 1); renderCalendar(); });
+byId("calendar-today").addEventListener("click", () => {
+  selectedCalendarDate = localDateKey(new Date()); calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  byId("schedule-form").elements.date.value = selectedCalendarDate; renderCalendar(); renderSelectedDay();
+});
+byId("add-day-event").addEventListener("click", () => {
+  resetScheduleForm(); byId("schedule-form").elements.date.value = selectedCalendarDate;
+  byId("schedule-form").scrollIntoView({ behavior: "smooth", block: "center" });
+  byId("schedule-form").elements.title.focus();
+});
+byId("open-calendar").addEventListener("click", () => go("schedule"));
+byId("schedule-cancel-edit").addEventListener("click", resetScheduleForm);
+byId("schedule-form").elements.date.addEventListener("change", event => {
+  selectedCalendarDate = event.currentTarget.value || localDateKey(new Date());
+  const chosen = new Date(selectedCalendarDate + "T12:00:00");
+  calendarMonth = new Date(chosen.getFullYear(), chosen.getMonth(), 1);
+  renderCalendar(); renderSelectedDay();
+});
+byId("schedule-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const wasEditing = Boolean(editingEventId);
+  const values = new URLSearchParams({ title: form.elements.title.value.trim(), notes: form.elements.notes.value.trim(),
+    date: form.elements.date.value, time: form.elements.time.value, type: form.elements.type.value,
+    reminder: form.elements.reminder.value });
+  try {
+    const route = editingEventId ? "schedule-update?" + new URLSearchParams({ id: editingEventId }) : "schedule-create";
+    const result = await api(route, post(values));
+    scheduleEvents = result.events || [];
+    selectedCalendarDate = form.elements.date.value;
+    const chosen = new Date(selectedCalendarDate + "T12:00:00"); calendarMonth = new Date(chosen.getFullYear(), chosen.getMonth(), 1);
+    resetScheduleForm(); renderCalendar(); renderSelectedDay(); renderUpcomingExam();
+    status("schedule-status", wasEditing ? "Event updated." : "Event added.");
+    toast("Calendar updated.");
+  } catch (error) { status("schedule-status", error.message, true); }
+});
+byId("enable-reminders").addEventListener("click", async () => {
+  if (!("Notification" in window)) { status("calendar-reminder-status", "This browser does not support notifications.", true); return; }
+  const permission = await Notification.requestPermission();
+  status("calendar-reminder-status", permission === "granted"
+    ? "Reminders are enabled while this website is open."
+    : "Notifications were not enabled. You can still see reminders here while the website is open.", permission !== "granted");
+  checkScheduleReminders();
+});
 
 function renderPracticeTopicBrowser() {
   const host = byId("practice-topic-browser");
@@ -1123,6 +1358,102 @@ function attemptReviewCard(attempt) {
   return card;
 }
 
+function achievementDefinitions(data) {
+  const attempts = data.history || [];
+  const scoreByTopic = new Map();
+  let comeback = false;
+  for (const attempt of attempts) {
+    const key = String(attempt.topic).toLowerCase();
+    const percent = attempt.total ? Math.round(100 * attempt.score / attempt.total) : 0;
+    if (scoreByTopic.has(key) && scoreByTopic.get(key) - percent >= 20) comeback = true;
+    else if (!scoreByTopic.has(key)) scoreByTopic.set(key, percent);
+  }
+
+  const missed = new Set();
+  const fixed = new Set();
+  for (const attempt of [...attempts].reverse()) {
+    for (const review of attempt.reviews || []) {
+      const key = String(attempt.topic).toLowerCase() + "\n" + String(review.prompt).toLowerCase();
+      if (review.correct) {
+        if (missed.has(key)) fixed.add(key);
+      } else missed.add(key);
+    }
+  }
+
+  return [
+    { group: "activity", title: "First quiz", detail: "Complete your first quiz", earned: data.attemptCount >= 1, points: 10, icon: "✦" },
+    { group: "results", title: "Perfect score", detail: "Earn full marks on a quiz", earned: data.perfectCount >= 1, points: 20, icon: "★" },
+    { group: "topics", title: "Topic explorer", detail: "Practice three different topics", earned: data.topics.length >= 3, points: 15, icon: "⌖" },
+    { group: "activity", title: "Practice regular", detail: "Complete five quizzes", earned: data.attemptCount >= 5, points: 15, icon: "◷" },
+    { group: "activity", title: "Dedicated learner", detail: "Complete ten quizzes", earned: data.attemptCount >= 10, points: 25, icon: "◆" },
+    { group: "topics", title: "Topic collector", detail: "Practice five different topics", earned: data.topics.length >= 5, points: 20, icon: "▦" },
+    { group: "results", title: "Perfectionist", detail: "Earn five perfect scores", earned: data.perfectCount >= 5, points: 30, icon: "✧" },
+    { group: "results", title: "Accuracy ace", detail: "Reach 80% accuracy after answering ten questions", earned: data.answeredCount >= 10 && data.accuracy >= 80, points: 25, icon: "✓" },
+    { group: "growth", title: "Comeback learner", detail: "Improve a topic score by 20 percentage points", earned: comeback, points: 20, icon: "↗" },
+    { group: "growth", title: "Mistake fixer", detail: "Correct three questions you previously missed", earned: fixed.size >= 3, points: 20, icon: "↻" }
+  ];
+}
+
+function renderAchievementRewards(data) {
+  const definitions = achievementDefinitions(data);
+  const points = definitions.reduce((total, item) => total + (item.earned ? item.points : 0), 0);
+  byId("achievement-points").textContent = points;
+  const host = byId("achievements");
+  host.replaceChildren();
+  const categories = [
+    { id: "activity", title: "Quiz activity" },
+    { id: "results", title: "Scores & accuracy" },
+    { id: "topics", title: "Topic exploration" },
+    { id: "growth", title: "Growth & review" }
+  ];
+  for (const category of categories) {
+    const items = definitions.filter(item => item.group === category.id);
+    const earnedCount = items.filter(item => item.earned).length;
+    const section = element("section", "", "achievement-group");
+    const heading = element("div", "", "achievement-group-heading");
+    heading.append(element("h3", category.title), element("span", earnedCount + " / " + items.length + " earned", "muted small"));
+    const cards = element("div", "", "achievement-group-cards");
+    for (const item of items) {
+      const badge = element("article", "", "achievement");
+      badge.dataset.earned = String(item.earned);
+      badge.append(element("span", item.icon, "achievement-icon"), element("strong", item.title),
+        element("p", item.earned ? "Earned · +" + item.points + " XP" : item.detail, "muted"));
+      cards.append(badge);
+    }
+    section.append(heading, cards);
+    host.append(section);
+  }
+
+  const rewardThemes = [
+    { id: "default", label: "Default", points: 0 },
+    { id: "ocean", label: "Ocean", points: 40 },
+    { id: "violet", label: "Violet", points: 90 },
+    { id: "coral", label: "Coral", points: 140 },
+    { id: "forest", label: "Forest", points: 180 }
+  ];
+  const select = byId("reward-theme");
+  const saved = (() => { try { return localStorage.getItem("study-tutor-reward-theme:" + user.id) || "default"; } catch { return "default"; } })();
+  select.replaceChildren();
+  for (const theme of rewardThemes) {
+    const option = element("option", theme.label + (theme.points ? " · " + theme.points + " XP" : ""));
+    option.value = theme.id;
+    option.disabled = points < theme.points;
+    select.append(option);
+  }
+  select.value = rewardThemes.some(item => item.id === saved && points >= item.points) ? saved : "default";
+  byId("reward-status").textContent = points >= 180 ? "All profile themes are unlocked!" : "Earn " + Math.max(0, rewardThemes.find(item => item.points > points)?.points - points || 0) + " more XP to unlock the next profile theme.";
+  document.documentElement.dataset.rewardTheme = select.value;
+}
+
+byId("apply-reward-theme").addEventListener("click", () => {
+  const option = byId("reward-theme").selectedOptions[0];
+  if (!option || option.disabled) { toast("Earn more study points to unlock that theme.", "error"); return; }
+  document.documentElement.dataset.rewardTheme = byId("reward-theme").value;
+  try { localStorage.setItem("study-tutor-reward-theme:" + user.id, byId("reward-theme").value); }
+  catch { /* The chosen theme remains active for this visit. */ }
+  toast("Profile theme updated.");
+});
+
 async function refreshProgress() {
   progress = await api("progress");
   byId("metric-attempts").textContent = progress.attemptCount;
@@ -1164,18 +1495,7 @@ async function refreshProgress() {
   if (!history.children.length) history.append(element("p", "Your completed attempts will appear here.", "muted"));
   renderMistakes();
 
-  const achievements = byId("achievements");
-  achievements.replaceChildren();
-  for (const [title, detail, earned] of [
-    ["First quiz", "Complete your first quiz", progress.attemptCount >= 1],
-    ["Perfect score", "Earn full marks on a quiz", progress.perfectCount >= 1],
-    ["Topic explorer", "Practice three different topics", progress.topics.length >= 3]
-  ]) {
-    const badge = element("div", "", "achievement");
-    badge.dataset.earned = earned;
-    badge.append(element("strong", title), element("p", earned ? "Earned" : detail, "muted"));
-    achievements.append(badge);
-  }
+  renderAchievementRewards(progress);
 }
 
 function practiceTopic(topic) {
@@ -1357,6 +1677,49 @@ uploadForm.addEventListener("submit", async event => {
   } finally {
     button.disabled = false;
     button.textContent = "Save material";
+  }
+});
+
+const generateForm = byId("generate-form");
+generateForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = byId("generate-submit");
+  const { topic, count, type, material, notes } = generateForm.elements;
+  const file = material.files[0];
+  if (file && notes.value.trim()) {
+    status("generate-status", "Choose a file or paste notes, then submit one source at a time.", true);
+    return;
+  }
+  if (!file && !notes.value.trim()) {
+    status("generate-status", "Choose a DOCX, PPTX or TXT file, or paste notes first.", true);
+    return;
+  }
+  if (file && file.size > 10 * 1024 * 1024) {
+    status("generate-status", "Choose a file no larger than 10 MB.", true);
+    return;
+  }
+  if (file && !/\.(docx|pptx|txt)$/i.test(file.name)) {
+    status("generate-status", "Quiz generation accepts DOCX, PPTX and TXT. Paste text extracted from PDF or images.", true);
+    return;
+  }
+  button.disabled = true;
+  status("generate-status", "Generating questions with ILMU AI…");
+  try {
+    const query = new URLSearchParams({
+      topic: topic.value.trim(),
+      count: count.value,
+      type: type.value,
+      filename: file?.name || ""
+    });
+    const result = await api("generate-material?" + query, post(file || notes.value));
+    status("generate-status", "Added " + result.added + " questions to " + result.topic + ".");
+    await Promise.all([refreshBank(result.topic), refreshMaterials(), refreshProgress()]);
+    toast("Quiz questions generated.");
+  } catch (error) {
+    status("generate-status", error.message, true);
+    toast(error.message, "error");
+  } finally {
+    button.disabled = false;
   }
 });
 

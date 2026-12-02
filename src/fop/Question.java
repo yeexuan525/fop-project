@@ -1,5 +1,6 @@
 package fop;
 
+/** Shared question data and answer checking for quiz question types. */
 public abstract class Question {
     private String questionId;
     private String topic;
@@ -20,6 +21,7 @@ public abstract class Question {
     public String getCorrectAnswer() { return correctAnswer; }
 
     // Works for both MCQ letters ("B") and typed words ("super")
+    /** Compares a submitted answer with the stored answer without case sensitivity. */
     public boolean checkAnswer(String userAnswer) {
         if (userAnswer == null || userAnswer.trim().isEmpty()) {
             return false;

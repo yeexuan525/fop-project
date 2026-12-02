@@ -2,7 +2,9 @@ package fop;
 
 import java.util.Scanner;
 
+/** Runs the Scanner-based sign-in and study menus required for the assignment. */
 public class ConsoleApp {
+    /** Starts the console program, loads saved records, and handles menu choices. */
     public static void main(String[] args) {
         QuizManager manager = new QuizManager();
         FileManager fileManager = new FileManager();
@@ -53,7 +55,7 @@ public class ConsoleApp {
 
         while (running) {
             System.out.println("\n--- MAIN MENU ---");
-            System.out.println("1. Generate Quiz from Slide Notes (Gemini AI)");
+            System.out.println("1. Generate Quiz from Slide Notes (ILMU AI)");
             System.out.println("2. Take Quiz by Topic");
             System.out.println("3. View / Delete Questions");
             System.out.println("4. Export Study Report (.txt)");
@@ -76,7 +78,7 @@ public class ConsoleApp {
                     }
                     int count = manager.generateQuestionsFromSlides(topic, slides.toString(), numQuestions, aiHelper);
                     fileManager.writeQuestions(manager);
-                    System.out.println("Success! Gemini generated and saved " + count + " questions.");
+                    System.out.println("Success! ILMU AI generated and saved " + count + " questions.");
 
                 } else if (choice.equals("2")) {
                     System.out.print("Enter Topic to Practice: ");
@@ -101,7 +103,7 @@ public class ConsoleApp {
                             earnedMarks += q.getPoints();
                         } else {
                             System.out.println("Incorrect! Correct answer: " + q.getCorrectAnswer());
-                            System.out.print("Ask Gemini AI Tutor why? (y/n): ");
+                            System.out.print("Ask ILMU AI Tutor why? (y/n): ");
                             if (scanner.nextLine().trim().equalsIgnoreCase("y")) {
                                 try {
                                     String explanation = aiHelper.ask(
