@@ -1,2 +1,4 @@
 API_KEY=PASTE_YOUR_GEMINI_API_KEY_HERE
 MODEL=gemini-3.5-flash-lite
+SMTP_USER=your-gmail-address@gmail.com
+SMTP_APP_PASSWORD=your-16-character-gmail-app-password

@@ -6,3 +6,9 @@ dist/
 nbproject/private/
 study_report.txt
 .workbuddy-ai/
+.workbuddy/
+ai_chats.txt
+materials.txt
+folders.txt
+materials/
+favorites.txt

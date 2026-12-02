@@ -1,9 +1,15 @@
 package fop;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
+/** Stores a completed attempt and answer-by-answer review data. */
 public class QuizAttempt {
     public record Mistake(String prompt, String answer, String expected) {}
+    public record Review(String prompt, String answer, String expected, boolean correct) {}
 
     private final Mistake[] mistakes;
+    private final Review[] reviews;
     private String attemptId;
     private String userId;
     private String topic;
@@ -15,7 +21,13 @@ public class QuizAttempt {
     }
 
     public QuizAttempt(String attemptId, String userId, String topic, int score, int totalQuestions, Mistake[] mistakes) {
-        this.mistakes = mistakes;
+        this(attemptId, userId, topic, score, totalQuestions, mistakes, reviewsFromMistakes(mistakes));
+    }
+
+    public QuizAttempt(String attemptId, String userId, String topic, int score, int totalQuestions,
+            Mistake[] mistakes, Review[] reviews) {
+        this.mistakes = mistakes == null ? new Mistake[0] : mistakes;
+        this.reviews = reviews == null ? new Review[0] : reviews;
         this.attemptId = attemptId;
         this.userId = userId;
         this.topic = topic;
@@ -28,32 +40,69 @@ public class QuizAttempt {
     public String getTopic() { return topic; }
     public int getScore() { return score; }
     public int getTotalQuestions() { return totalQuestions; }
-
     public Mistake[] getMistakes() { return mistakes; }
+    public Review[] getReviews() { return reviews; }
+    public void setTopic(String topic) { this.topic = topic; }
 
     static QuizAttempt fromFile(String line) {
         String[] parts = line.split("\\|", -1);
-        Mistake[] mistakes = new Mistake[(parts.length - 5) / 3];
-        for (int i = 0; i < mistakes.length; i++) {
+        int reviewMarker = -1;
+        for (int i = 5; i < parts.length; i++) {
+            if (parts[i].equals("R")) { reviewMarker = i; break; }
+        }
+        int mistakeEnd = reviewMarker >= 0 ? reviewMarker : parts.length;
+        int mistakeCount = Math.max(0, (mistakeEnd - 5) / 3);
+        Mistake[] mistakes = new Mistake[mistakeCount];
+        for (int i = 0; i < mistakeCount; i++) {
             int field = 5 + i * 3;
             mistakes[i] = new Mistake(decode(parts[field]), decode(parts[field + 1]), decode(parts[field + 2]));
         }
-        return new QuizAttempt(parts[0], parts[1], parts[2], Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), mistakes);
+        Review[] reviews = reviewMarker < 0 ? reviewsFromMistakes(mistakes)
+                : readReviews(parts, reviewMarker + 1);
+        return new QuizAttempt(parts[0], parts[1], parts[2], Integer.parseInt(parts[3]),
+                Integer.parseInt(parts[4]), mistakes, reviews);
+    }
+
+    private static Review[] readReviews(String[] parts, int start) {
+        if ((parts.length - start) % 4 != 0) return new Review[0];
+        Review[] reviews = new Review[(parts.length - start) / 4];
+        for (int i = 0; i < reviews.length; i++) {
+            int field = start + i * 4;
+            reviews[i] = new Review(decode(parts[field]), decode(parts[field + 1]), decode(parts[field + 2]),
+                    Boolean.parseBoolean(parts[field + 3]));
+        }
+        return reviews;
+    }
+
+    private static Review[] reviewsFromMistakes(Mistake[] mistakes) {
+        if (mistakes == null) return new Review[0];
+        Review[] reviews = new Review[mistakes.length];
+        for (int i = 0; i < mistakes.length; i++) {
+            Mistake mistake = mistakes[i];
+            reviews[i] = new Review(mistake.prompt(), mistake.answer(), mistake.expected(), false);
+        }
+        return reviews;
     }
 
     private static String decode(String value) {
-        return new String(java.util.Base64.getDecoder().decode(value), java.nio.charset.StandardCharsets.UTF_8);
+        return new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
     }
 
     private static String encode(String value) {
-        return java.util.Base64.getEncoder().encodeToString(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Keeps the original attempt fields and appends a review marker for backward compatibility. */
     public String toFileString() {
         StringBuilder line = new StringBuilder(attemptId + "|" + userId + "|" + topic + "|" + score + "|" + totalQuestions);
         for (Mistake mistake : mistakes) {
             line.append('|').append(encode(mistake.prompt())).append('|').append(encode(mistake.answer()))
                     .append('|').append(encode(mistake.expected()));
+        }
+        line.append("|R");
+        for (Review review : reviews) {
+            line.append('|').append(encode(review.prompt())).append('|').append(encode(review.answer()))
+                    .append('|').append(encode(review.expected())).append('|').append(review.correct());
         }
         return line.toString();
     }

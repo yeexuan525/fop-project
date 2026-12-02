@@ -19,7 +19,9 @@ Create an account with your email and an eight-character password, or sign in wi
 
 Set the server environment variable `GEMINI_API_KEY`, or copy `config.example.txt` to the ignored `config.txt` and set its `API_KEY` locally. The example also shows the optional `MODEL` setting. Generation and the tutor need an internet connection and a Gemini key with model access. [Gemini API documentation](https://ai.google.dev/api/generate-content)
 
-Upload a PDF, DOCX, PPTX, or TXT file of up to 10 MB, or paste up to 150,000 characters. Java extracts document body and slide text from DOCX and PPTX files. For image-only slides or legacy .doc/.ppt files, export them to PDF first. PDFs are sent to Gemini in the request. For the other formats, Gemini receives the extracted text. [Gemini document processing](https://ai.google.dev/gemini-api/docs/document-processing)
+For password reset emails, add `SMTP_USER` and `SMTP_APP_PASSWORD` to the same ignored `config.txt`. Use a Gmail account with two-step verification and its Google App Password; the app sends a short-lived reset code from that account. Google notes that App Passwords require 2-Step Verification and may be unavailable for some accounts. See [Google's App Password instructions](https://support.google.com/accounts/answer/185833). Never commit `config.txt` or share the App Password.
+
+Upload a PDF, DOCX, PPTX, TXT, PNG, JPG, or WebP file of up to 10 MB, or paste up to 150,000 characters. Java extracts document body and slide text from DOCX and PPTX files. PDFs and supported pictures are sent to Gemini in the request. For text documents, Gemini receives the extracted text. Legacy .doc/.ppt files should be saved as DOCX/PPTX or exported to PDF. [Gemini document processing](https://ai.google.dev/gemini-api/docs/document-processing)
 
 The app retains the generated questions in the shared question bank. Uploaded files are processed during generation. New accounts store salted password hashes. Existing accounts keep their original login behavior.
 
@@ -28,6 +30,10 @@ The app retains the generated questions in the shared question bank. Uploaded fi
 - `users.txt` stores account ID, display name, and the stored password representation.
 - `questions.txt` stores the existing pipe-delimited multiple-choice and fill-in-the-blank records.
 - `results.txt` stores the existing attempt ID, account, topic, score, and available marks. New attempts may append Base64 fields for the question, submitted answer, and expected answer of each mistake. Older attempts contribute to the heatmap and history.
+- `favorites.txt` stores one `userId|questionId` pair per saved question.
+- `materials.txt` stores each user's uploaded material details and generated question IDs; uploaded originals are stored in the ignored `materials/` folder.
+- `folders.txt` stores each user's material folder names.
+- `ai_chats.txt` stores tutor questions and replies, with the text encoded in Base64.
 - `study_report.txt` is produced when a user exports their study report.
 
 The heatmap uses total earned marks divided by total available marks per topic. Revision suggestions rank topics from lowest to highest. Quick review gives five minutes for up to five questions on the lowest-scoring topic, with previously missed questions first when they are still in the bank.

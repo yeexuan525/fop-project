@@ -9,3 +9,17 @@ MCQ|Q008|binary|When converting a binary number to an octal number, how many bit
 MCQ|Q009|binary|What is used for the integer part when converting a decimal number to binary?|Repeating division with 2|Repeating multiplication with 2|Weight summation method|Grouping 4 bits|A
 FILL|Q010|binary|To represent four seasons, the source uses fall(0), winter(1), spring(2), and _____ for summer.|3
 FILL|Q011|binary|For an n-bit number, the largest value that can be represented is 2 to the power of n minus _____|1
+FILL|Q012|java method|A java _____ is a block of code that runs when it is called.|method
+MCQ|Q013|java method|What is a java method?|A block of code that runs when called|A database query|A styling sheet|A compiled binary|A
+FILL|Q014|java method|In java, code runs inside a _____ when it is called.|method
+MCQ|Q015|java method|Which concept represents a block of code that runs when called in java?|Variable|Method|Class|Package|B
+FILL|Q016|java method|A java method is a block of _____ that runs when it is called.|code
+MCQ|Q017|java method|When does a java method run?|Only at startup|When it is called|Never automatically|Only during compilation|B
+FILL|Q018|java method|A java method is a block of code that runs when it is _____ .|called
+MCQ|Q019|java method|What term describes a callable block of code in java?|Method|Object|Interface|Loop|A
+FILL|Q020|java method|A java method is a _____ of code that runs when it is called.|block
+MCQ|Q021|math1|Which number set includes all whole numbers including their opposites such as negative numbers?|Natural|Whole|Integers|Real|C
+FILL|Q022|math1|The result of a division of numbers is usually called the _____|Quotient
+MCQ|Q023|math1|What is the standard form of a linear equation?|y equals mx plus c|ax squared plus bx plus c equals 0|m equals yc plus x|x equals my plus c|A
+FILL|Q024|math1|Two or more positive integers that have a GCD of 1 are said to be relatively prime or _____|co-prime
+MCQ|Q025|math1|Which of the following is not listed as a common method used to solve systems of linear equations?|Substitution Method|Elimination Method|Matrix Methods|Quadratic Formula|D

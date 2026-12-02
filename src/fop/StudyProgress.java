@@ -74,8 +74,15 @@ final class StudyProgress {
             mistakes.append("{\"prompt\":").append(quote(mistake.prompt())).append(",\"answer\":")
                     .append(quote(mistake.answer())).append(",\"expected\":").append(quote(mistake.expected())).append('}');
         }
+        StringBuilder reviews = new StringBuilder("[");
+        for (QuizAttempt.Review review : attempt.getReviews()) {
+            if (reviews.length() > 1) reviews.append(',');
+            reviews.append("{\"prompt\":").append(quote(review.prompt())).append(",\"answer\":")
+                    .append(quote(review.answer())).append(",\"expected\":").append(quote(review.expected()))
+                    .append(",\"correct\":").append(review.correct()).append('}');
+        }
         return "{\"id\":" + quote(attempt.getAttemptId()) + ",\"topic\":" + quote(attempt.getTopic())
                 + ",\"score\":" + attempt.getScore() + ",\"total\":" + attempt.getTotalQuestions()
-                + ",\"mistakes\":" + mistakes.append(']') + "}";
+                + ",\"mistakes\":" + mistakes.append(']') + ",\"reviews\":" + reviews.append(']') + "}";
     }
 }

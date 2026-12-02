@@ -116,6 +116,10 @@ public class FileManager {
         manager.addAttempt(attempt);
     }
 
+    public void writeAttempts(QuizManager manager) throws IOException {
+        writeAttempts(manager, null);
+    }
+
     private void writeAttempts(QuizManager manager, QuizAttempt extra) throws IOException {
         int count = manager.getAttemptCount();
         writeLines(RESULTS_FILE, count + (extra == null ? 0 : 1),

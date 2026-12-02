@@ -8,8 +8,13 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Locale;
+import java.util.List;
 import java.util.UUID;
 
 import static fop.AIHelper.quote;
@@ -23,6 +28,24 @@ public class WebServer {
     private static final int MAX_SECONDS = 3600;
     private static Session[] sessions = new Session[16];
     private static int sessionCount;
+    private record Favorite(String userId, String questionId) {}
+    private static Favorite[] favorites = new Favorite[16];
+    private static int favoriteCount;
+    private record ResetCode(String email, String hash, long expires) {}
+    private static ResetCode[] resetCodes = new ResetCode[8];
+    private static int resetCodeCount;
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final long RESET_CODE_LIFETIME = 15 * 60 * 1000L;
+    private record MaterialItem(String id, String userId, String title, String topic, String folder,
+            String storedName, String[] questionIds) {}
+    private record StudyFolder(String userId, String name, String color) {}
+    private static MaterialItem[] materials = new MaterialItem[16];
+    private static int materialCount;
+    private static StudyFolder[] studyFolders = new StudyFolder[16];
+    private static int studyFolderCount;
+    private record ChatTurn(String userId, String chatId, long time, String question, String answer) {}
+    private static ChatTurn[] chatTurns = new ChatTurn[32];
+    private static int chatTurnCount;
 
     private static final class Session {
         final String token = UUID.randomUUID().toString();
@@ -52,12 +75,692 @@ public class WebServer {
 
     public static void main(String[] args) throws IOException {
         FILES.loadAllData(MANAGER);
+        loadFavorites();
+        loadMaterials();
+        loadFolders();
+        loadChatTurns();
         int port = args.length == 0 ? 8080 : Integer.parseInt(args[0]);
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", WebServer::serveFrontend);
         server.createContext("/api/", WebServer::handleApi);
         server.start();
         System.out.println("Open http://localhost:" + port + " in your browser.");
+    }
+
+    private static void loadFavorites() {
+        Path file = Path.of("favorites.txt");
+        if (!Files.exists(file)) return;
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                String[] fields = line.split("\\|", -1);
+                if (fields.length != 2 || fields[0].isBlank() || fields[1].isBlank()) continue;
+                boolean duplicate = false;
+                for (int i = 0; i < favoriteCount; i++) {
+                    if (favorites[i].userId().equalsIgnoreCase(fields[0])
+                            && favorites[i].questionId().equalsIgnoreCase(fields[1])) duplicate = true;
+                }
+                if (duplicate) continue;
+                if (favoriteCount == favorites.length) favorites = Arrays.copyOf(favorites, favorites.length * 2);
+                favorites[favoriteCount++] = new Favorite(fields[0], fields[1]);
+            }
+        } catch (IOException e) {
+            System.err.println("Could not load favorites.txt: " + e.getMessage());
+        }
+    }
+
+    private static String favoritesJson(String userId) {
+        StringBuilder json = new StringBuilder("{\"ids\":[");
+        boolean first = true;
+        for (int i = 0; i < favoriteCount; i++) {
+            if (!favorites[i].userId().equalsIgnoreCase(userId)) continue;
+            boolean stillExists = false;
+            for (int j = 0; j < MANAGER.getQuestionCount(); j++) {
+                if (MANAGER.getQuestions()[j].getQuestionId().equalsIgnoreCase(favorites[i].questionId())) stillExists = true;
+            }
+            if (!stillExists) continue;
+            if (!first) json.append(',');
+            json.append(quote(favorites[i].questionId()));
+            first = false;
+        }
+        return json.append("]}").toString();
+    }
+
+    private static Question[] getFavoriteQuestions(String userId) {
+        Question[] result = new Question[favoriteCount];
+        int count = 0;
+        for (int i = 0; i < favoriteCount; i++) {
+            Favorite favorite = favorites[i];
+            if (!favorite.userId().equalsIgnoreCase(userId)) continue;
+            for (int j = 0; j < MANAGER.getQuestionCount(); j++) {
+                Question question = MANAGER.getQuestions()[j];
+                if (question.getQuestionId().equalsIgnoreCase(favorite.questionId())) {
+                    result[count++] = question;
+                    break;
+                }
+            }
+        }
+        return Arrays.copyOf(result, count);
+    }
+
+    private static synchronized void setFavorite(String userId, String questionId, boolean save) throws IOException {
+        Favorite[] previous = Arrays.copyOf(favorites, favoriteCount);
+        int previousCount = favoriteCount;
+        int found = -1;
+        for (int i = 0; i < favoriteCount; i++) {
+            if (favorites[i].userId().equalsIgnoreCase(userId)
+                    && favorites[i].questionId().equalsIgnoreCase(questionId)) found = i;
+        }
+        if (save && found < 0) {
+            if (favoriteCount == favorites.length) favorites = Arrays.copyOf(favorites, favorites.length * 2);
+            favorites[favoriteCount++] = new Favorite(userId, questionId);
+        } else if (!save && found >= 0) {
+            for (int i = found; i < favoriteCount - 1; i++) favorites[i] = favorites[i + 1];
+            favorites[--favoriteCount] = null;
+        }
+        try {
+            Path temporary = Files.createTempFile(Path.of("."), "favorites-", ".tmp");
+            try {
+                StringBuilder contents = new StringBuilder();
+                for (int i = 0; i < favoriteCount; i++) {
+                    contents.append(favorites[i].userId()).append('|').append(favorites[i].questionId()).append(System.lineSeparator());
+                }
+                Files.writeString(temporary, contents, StandardCharsets.UTF_8);
+                Files.move(temporary, Path.of("favorites.txt"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+        } catch (IOException e) {
+            favorites = previous;
+            favoriteCount = previousCount;
+            throw e;
+        }
+    }
+
+    private static void requestPasswordReset(HttpExchange exchange) throws IOException, InvalidQuizInputException {
+        String email = getParam(readText(exchange, 2048), "email").strip();
+        if (!email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) {
+            throw new InvalidQuizInputException("Enter the email address on your account.");
+        }
+        if (!GmailMailer.isConfigured()) {
+            throw new InvalidQuizInputException("Password reset email is not ready yet. The project owner must set up a sender Gmail in config.txt (SMTP_USER and SMTP_APP_PASSWORD) before reset emails can be sent. See the Password reset setup in README.md.");
+        }
+        User account = MANAGER.findUser(email);
+        if (account != null) {
+            String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
+            saveResetCode(email, code);
+            try {
+                GmailMailer.sendResetCode(email, code);
+            } catch (IOException e) {
+                removeResetCodes(email);
+                throw new InvalidQuizInputException("Could not send the reset email. Check the Gmail settings and try again.");
+            }
+        }
+        json(exchange, "{\"message\":" + quote("If an account matches, a 6-digit reset code has been sent. Check your inbox and spam folder.") + "}");
+    }
+
+    private static void resetPassword(HttpExchange exchange) throws IOException, InvalidQuizInputException {
+        String form = readText(exchange, 4096);
+        String email = getParam(form, "email").strip();
+        String code = getParam(form, "code").strip();
+        String password = getParam(form, "password");
+        if (!email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+") || !code.matches("[0-9]{6}") || password.length() < 8) {
+            throw new InvalidQuizInputException("Enter your email, 6-digit code, and a new password with at least 8 characters.");
+        }
+        int found = -1;
+        long now = System.currentTimeMillis();
+        String hash = resetCodeHash(code);
+        for (int i = 0; i < resetCodeCount; i++) {
+            ResetCode reset = resetCodes[i];
+            if (reset.expires() > now && reset.email().equalsIgnoreCase(email)
+                    && MessageDigest.isEqual(reset.hash().getBytes(StandardCharsets.UTF_8), hash.getBytes(StandardCharsets.UTF_8))) found = i;
+        }
+        if (found < 0) throw new InvalidQuizInputException("That reset code is incorrect or expired. Request a new code.");
+        User previous = MANAGER.replacePassword(email, password);
+        try {
+            FILES.writeUsers(MANAGER);
+        } catch (IOException e) {
+            MANAGER.restoreUser(previous);
+            throw e;
+        }
+        removeResetCodes(email);
+        for (int i = sessionCount - 1; i >= 0; i--) {
+            if (sessions[i].user.getUserId().equalsIgnoreCase(email)) removeSession(i);
+        }
+        json(exchange, "{\"reset\":true}");
+    }
+
+    private static void saveResetCode(String email, String code) {
+        removeResetCodes(email);
+        if (resetCodeCount == resetCodes.length) resetCodes = Arrays.copyOf(resetCodes, resetCodes.length * 2);
+        resetCodes[resetCodeCount++] = new ResetCode(email, resetCodeHash(code), System.currentTimeMillis() + RESET_CODE_LIFETIME);
+    }
+
+    private static void removeResetCodes(String email) {
+        for (int i = resetCodeCount - 1; i >= 0; i--) {
+            if (resetCodes[i].email().equalsIgnoreCase(email) || resetCodes[i].expires() <= System.currentTimeMillis()) {
+                resetCodes[i] = resetCodes[--resetCodeCount];
+                resetCodes[resetCodeCount] = null;
+            }
+        }
+    }
+
+    private static String resetCodeHash(String code) {
+        try {
+            return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(code.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable in this Java runtime.", e);
+        }
+    }
+
+    private static void loadMaterials() {
+        Path file = Path.of("materials.txt");
+        if (!Files.exists(file)) return;
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                String[] fields = line.split("\\|", -1);
+                if (fields.length != 7 || !fields[0].matches("[a-fA-F0-9-]{36}")
+                        || !fields[5].matches("[a-fA-F0-9-]{36}\\.[a-z0-9]{1,8}")) continue;
+                String[] ids = fields[6].isBlank() ? new String[0] : fields[6].split(",");
+                MaterialItem item = new MaterialItem(fields[0], fields[1], decode(fields[2]), decode(fields[3]),
+                        decode(fields[4]), fields[5], ids);
+                if (materialCount == materials.length) materials = Arrays.copyOf(materials, materials.length * 2);
+                materials[materialCount++] = item;
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            System.err.println("Could not load materials.txt: " + e.getMessage());
+        }
+    }
+
+    private static void loadFolders() {
+        Path file = Path.of("folders.txt");
+        if (!Files.exists(file)) return;
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                String[] fields = line.split("\\|", -1);
+                if (fields.length < 2 || fields[0].isBlank()) continue;
+                String color = fields.length > 2 && fields[2].matches("[0-9a-fA-F]{6}") ? "#" + fields[2] : "#e9efff";
+                addFolderInMemory(new StudyFolder(fields[0], decode(fields[1]), color));
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            System.err.println("Could not load folders.txt: " + e.getMessage());
+        }
+    }
+
+    private static void loadChatTurns() {
+        Path file = Path.of("ai_chats.txt");
+        if (!Files.exists(file)) return;
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                String[] fields = line.split("\\|", -1);
+                if (fields.length != 5 || fields[0].isBlank()) continue;
+                ChatTurn turn = new ChatTurn(fields[0], fields[1], Long.parseLong(fields[2]), decode(fields[3]), decode(fields[4]));
+                if (chatTurnCount == chatTurns.length) chatTurns = Arrays.copyOf(chatTurns, chatTurns.length * 2);
+                chatTurns[chatTurnCount++] = turn;
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            System.err.println("Could not load ai_chats.txt: " + e.getMessage());
+        }
+    }
+
+    private static String chatHistoryJson(String userId) {
+        StringBuilder json = new StringBuilder("{\"turns\":[");
+        boolean first = true;
+        for (int i = 0; i < chatTurnCount; i++) {
+            ChatTurn turn = chatTurns[i];
+            if (!turn.userId().equalsIgnoreCase(userId)) continue;
+            if (!first) json.append(',');
+            json.append("{\"chat\":").append(quote(turn.chatId())).append(",\"time\":").append(turn.time())
+                    .append(",\"question\":").append(quote(turn.question())).append(",\"answer\":").append(quote(turn.answer())).append('}');
+            first = false;
+        }
+        return json.append("]}").toString();
+    }
+
+    /** Keeps the protected catch-all folder available to every signed-in account. */
+    private static synchronized void ensureOthersFolder(String userId) throws IOException {
+        boolean found = false;
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (studyFolders[i].userId().equalsIgnoreCase(userId)
+                    && studyFolders[i].name().equalsIgnoreCase("Others")) found = true;
+        }
+        if (!found) {
+            addFolderInMemory(new StudyFolder(userId, "Others", "#e9efff"));
+            writeFolders();
+        }
+    }
+
+    /** Deletes all saved turns in one chat while preserving other conversations. */
+    private static synchronized void deleteChat(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException {
+        String chatId = getParam(query, "chat").strip();
+        if (!chatId.matches("[a-fA-F0-9-]{36}")) throw new InvalidQuizInputException("Choose a valid chat to delete.");
+        ChatTurn[] previous = Arrays.copyOf(chatTurns, chatTurnCount);
+        int previousCount = chatTurnCount;
+        int kept = 0;
+        for (int i = 0; i < chatTurnCount; i++) {
+            ChatTurn turn = chatTurns[i];
+            if (turn.userId().equalsIgnoreCase(session.user.getUserId()) && turn.chatId().equals(chatId)) continue;
+            chatTurns[kept++] = turn;
+        }
+        if (kept == previousCount) throw new InvalidQuizInputException("That chat could not be found.");
+        Arrays.fill(chatTurns, kept, chatTurnCount, null);
+        chatTurnCount = kept;
+        try { writeTextFile("ai_chats.txt", chatTurnCount, i -> {
+            ChatTurn turn = chatTurns[i];
+            return turn.userId() + "|" + turn.chatId() + "|" + turn.time() + "|"
+                    + encode(turn.question()) + "|" + encode(turn.answer());
+        }); }
+        catch (IOException e) {
+            chatTurns = previous;
+            chatTurnCount = previousCount;
+            throw e;
+        }
+        json(exchange, chatHistoryJson(session.user.getUserId()));
+    }
+
+    private static synchronized void saveChatTurn(String userId, String chatId, String question, String answer) throws IOException {
+        if (chatTurnCount == chatTurns.length) chatTurns = Arrays.copyOf(chatTurns, chatTurns.length * 2);
+        chatTurns[chatTurnCount++] = new ChatTurn(userId, chatId, System.currentTimeMillis(), question, answer);
+        try {
+            writeTextFile("ai_chats.txt", chatTurnCount, i -> {
+                ChatTurn turn = chatTurns[i];
+                return turn.userId() + "|" + turn.chatId() + "|" + turn.time() + "|"
+                        + encode(turn.question()) + "|" + encode(turn.answer());
+            });
+        } catch (IOException e) {
+            chatTurns[--chatTurnCount] = null;
+            throw e;
+        }
+    }
+
+    private static String materialsJson(String userId) {
+        StringBuilder json = new StringBuilder("{\"items\":[");
+        boolean first = true;
+        for (int i = 0; i < materialCount; i++) {
+            MaterialItem item = materials[i];
+            if (!item.userId().equalsIgnoreCase(userId)) continue;
+            if (!first) json.append(',');
+            json.append("{\"id\":").append(quote(item.id())).append(",\"title\":").append(quote(item.title()))
+                    .append(",\"topic\":").append(quote(item.topic())).append(",\"folder\":").append(quote(item.folder()))
+                    .append(",\"questions\":").append(countExistingQuestions(item.questionIds())).append('}');
+            first = false;
+        }
+        json.append("],\"folders\":[");
+        first = true;
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (!studyFolders[i].userId().equalsIgnoreCase(userId)) continue;
+            if (!first) json.append(',');
+            json.append("{\"name\":").append(quote(studyFolders[i].name()))
+                    .append(",\"color\":").append(quote(studyFolders[i].color())).append('}');
+            first = false;
+        }
+        return json.append("]}").toString();
+    }
+
+    private static int countExistingQuestions(String[] ids) {
+        int count = 0;
+        for (String id : ids) {
+            for (int i = 0; i < MANAGER.getQuestionCount(); i++) {
+                if (MANAGER.getQuestions()[i].getQuestionId().equalsIgnoreCase(id)) { count++; break; }
+            }
+        }
+        return count;
+    }
+
+    private static String encode(String value) {
+        return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String decode(String value) {
+        return new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
+    }
+
+    private static synchronized void saveMaterial(String userId, String title, String topic, byte[] data,
+            String extension, int questionStart) throws IOException {
+        Files.createDirectories(Path.of("materials"));
+        String id = UUID.randomUUID().toString();
+        String storedName = id + "." + extension;
+        String[] questionIds = new String[MANAGER.getQuestionCount() - questionStart];
+        for (int i = questionStart; i < MANAGER.getQuestionCount(); i++) questionIds[i - questionStart] = MANAGER.getQuestions()[i].getQuestionId();
+        MaterialItem item = new MaterialItem(id, userId, title, topic, topic, storedName, questionIds);
+        Path target = Path.of("materials", storedName);
+        Files.write(target, data);
+        if (materialCount == materials.length) materials = Arrays.copyOf(materials, materials.length * 2);
+        materials[materialCount++] = item;
+        boolean folderAdded = addFolderInMemory(new StudyFolder(userId, topic, "#e9efff"));
+        try {
+            writeMaterials();
+            if (folderAdded) writeFolders();
+        } catch (IOException e) {
+            materials[--materialCount] = null;
+            if (folderAdded) removeFolderInMemory(userId, topic);
+            try { writeMaterials(); if (folderAdded) writeFolders(); } catch (IOException ignored) {}
+            Files.deleteIfExists(target);
+            throw e;
+        }
+    }
+
+    /** Saves an uploaded study file without generating quiz questions. */
+    private static synchronized void uploadMaterial(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException {
+        String title = getParam(query, "filename").strip();
+        String folder = getParam(query, "folder").strip();
+        String topic = getParam(query, "topic").strip();
+        if (title.isEmpty() || title.length() > 180 || title.contains("|") || title.matches("(?s).*\\p{Cntrl}.*")) {
+            throw new InvalidQuizInputException("Choose a file with a valid name.");
+        }
+        if (folder.isEmpty()) folder = "Others";
+        if (topic.length() > 100 || topic.matches("(?s).*\\p{Cntrl}.*") || topic.contains("|")) {
+            throw new InvalidQuizInputException("Topic names can be up to 100 characters.");
+        }
+        boolean ownedFolder = false;
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (studyFolders[i].userId().equalsIgnoreCase(session.user.getUserId())
+                    && studyFolders[i].name().equalsIgnoreCase(folder)) ownedFolder = true;
+        }
+        if (!ownedFolder && folder.equalsIgnoreCase("Others")) {
+            ensureOthersFolder(session.user.getUserId());
+            ownedFolder = true;
+        }
+        if (!ownedFolder) throw new InvalidQuizInputException("Choose one of your folders.");
+        byte[] data = readBytes(exchange, LearningMaterial.FILE_LIMIT);
+        int dot = title.lastIndexOf('.');
+        String extension = dot < 0 ? "" : title.substring(dot + 1).toLowerCase(Locale.ROOT);
+        if (!List.of("pdf", "docx", "pptx", "txt", "png", "jpg", "jpeg", "webp").contains(extension)) {
+            throw new InvalidQuizInputException("Upload a PDF, DOCX, PPTX, TXT, PNG, JPG or WebP file.");
+        }
+        String mimeType = switch (extension) {
+            case "png" -> "image/png";
+            case "jpg", "jpeg" -> "image/jpeg";
+            case "webp" -> "image/webp";
+            default -> "";
+        };
+        if (extension.equals("pdf") && !LearningMaterial.isPdf(data)) {
+            throw new InvalidQuizInputException("This file does not have a valid PDF header.");
+        }
+        if (!mimeType.isEmpty() && !isImage(data, mimeType)) {
+            throw new InvalidQuizInputException("This picture does not match its file type.");
+        }
+        if (extension.equals("pptx") || extension.equals("docx")) LearningMaterial.readText(extension, data);
+        Files.createDirectories(Path.of("materials"));
+        String id = UUID.randomUUID().toString();
+        String storedName = id + "." + extension;
+        MaterialItem item = new MaterialItem(id, session.user.getUserId(), title, topic, folder, storedName, new String[0]);
+        Path target = Path.of("materials", storedName);
+        Files.write(target, data);
+        if (materialCount == materials.length) materials = Arrays.copyOf(materials, materials.length * 2);
+        materials[materialCount++] = item;
+        try { writeMaterials(); }
+        catch (IOException e) {
+            materials[--materialCount] = null;
+            Files.deleteIfExists(target);
+            throw e;
+        }
+        json(exchange, materialsJson(session.user.getUserId()));
+    }
+
+    private static boolean addFolderInMemory(StudyFolder folder) {
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (studyFolders[i].userId().equalsIgnoreCase(folder.userId())
+                    && studyFolders[i].name().equalsIgnoreCase(folder.name())) return false;
+        }
+        if (studyFolderCount == studyFolders.length) studyFolders = Arrays.copyOf(studyFolders, studyFolders.length * 2);
+        studyFolders[studyFolderCount++] = folder;
+        return true;
+    }
+
+    private static void removeFolderInMemory(String userId, String name) {
+        for (int i = studyFolderCount - 1; i >= 0; i--) {
+            if (studyFolders[i].userId().equalsIgnoreCase(userId) && studyFolders[i].name().equalsIgnoreCase(name)) {
+                studyFolders[i] = studyFolders[--studyFolderCount];
+                studyFolders[studyFolderCount] = null;
+            }
+        }
+    }
+
+    private static void writeMaterials() throws IOException {
+        writeTextFile("materials.txt", materialCount, i -> {
+            MaterialItem item = materials[i];
+            return item.id() + "|" + item.userId() + "|" + encode(item.title()) + "|" + encode(item.topic()) + "|"
+                    + encode(item.folder()) + "|" + item.storedName() + "|" + String.join(",", item.questionIds());
+        });
+    }
+
+    private static void writeFolders() throws IOException {
+        writeTextFile("folders.txt", studyFolderCount, i -> studyFolders[i].userId() + "|" + encode(studyFolders[i].name()) + "|"
+                + studyFolders[i].color().substring(1));
+    }
+
+    private static void writeTextFile(String filename, int count, java.util.function.IntFunction<String> line) throws IOException {
+        Path temporary = Files.createTempFile(Path.of("."), filename + "-", ".tmp");
+        try {
+            StringBuilder contents = new StringBuilder();
+            for (int i = 0; i < count; i++) contents.append(line.apply(i)).append(System.lineSeparator());
+            Files.writeString(temporary, contents, StandardCharsets.UTF_8);
+            Files.move(temporary, Path.of(filename), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally { Files.deleteIfExists(temporary); }
+    }
+
+    private static synchronized void createFolder(HttpExchange exchange, Session session) throws IOException, InvalidQuizInputException {
+        String name = getParam(readText(exchange, 2048), "name").strip();
+        if (name.isEmpty() || name.length() > 60 || name.matches("(?s).*\\p{Cntrl}.*")) {
+            throw new InvalidQuizInputException("Folder names must be 1 to 60 characters.");
+        }
+        if (name.equalsIgnoreCase("Others") || name.equalsIgnoreCase("Unsorted")) {
+            throw new InvalidQuizInputException("That folder name is reserved for your materials.");
+        }
+        if (!addFolderInMemory(new StudyFolder(session.user.getUserId(), name, "#e9efff"))) {
+            throw new InvalidQuizInputException("A folder with that name already exists.");
+        }
+        try { writeFolders(); }
+        catch (IOException e) { removeFolderInMemory(session.user.getUserId(), name); throw e; }
+        json(exchange, materialsJson(session.user.getUserId()));
+    }
+
+    private static synchronized void updateFolder(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException {
+        String oldName = getParam(query, "name").strip();
+        String form = readText(exchange, 4096);
+        String newName = getParam(form, "newName").strip();
+        String color = getParam(form, "color").strip();
+        if (newName.isEmpty() || newName.length() > 60 || newName.matches("(?s).*\\p{Cntrl}.*")
+                || newName.contains("|")) throw new InvalidQuizInputException("Folder names must be 1 to 60 characters.");
+        if (!color.matches("#[0-9a-fA-F]{6}")) throw new InvalidQuizInputException("Choose a valid folder color.");
+        int index = -1;
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (studyFolders[i].userId().equalsIgnoreCase(session.user.getUserId())
+                    && studyFolders[i].name().equalsIgnoreCase(oldName)) index = i;
+        }
+        if (index < 0) throw new InvalidQuizInputException("That folder could not be found.");
+        String existingName = studyFolders[index].name();
+        if (existingName.equalsIgnoreCase("Others") && !newName.equals(existingName)) {
+            throw new InvalidQuizInputException("The Others folder name is fixed.");
+        }
+        if (newName.equalsIgnoreCase("Others") && !oldName.equalsIgnoreCase("Others")) {
+            throw new InvalidQuizInputException("That folder name is reserved.");
+        }
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (i != index && studyFolders[i].userId().equalsIgnoreCase(session.user.getUserId())
+                    && studyFolders[i].name().equalsIgnoreCase(newName)) {
+                throw new InvalidQuizInputException("A folder with that name already exists.");
+            }
+        }
+        StudyFolder previous = studyFolders[index];
+        MaterialItem[] previousMaterials = Arrays.copyOf(materials, materialCount);
+        studyFolders[index] = new StudyFolder(session.user.getUserId(), newName, color.toLowerCase(Locale.ROOT));
+        for (int i = 0; i < materialCount; i++) {
+            MaterialItem item = materials[i];
+            if (item.userId().equalsIgnoreCase(session.user.getUserId()) && item.folder().equals(oldName)) {
+                materials[i] = new MaterialItem(item.id(), item.userId(), item.title(), item.topic(), newName,
+                        item.storedName(), item.questionIds());
+            }
+        }
+        try { writeFolders(); writeMaterials(); }
+        catch (IOException e) {
+            studyFolders[index] = previous;
+            materials = previousMaterials;
+            try { writeFolders(); writeMaterials(); } catch (IOException ignored) {}
+            throw e;
+        }
+        json(exchange, materialsJson(session.user.getUserId()));
+    }
+
+    private static synchronized void deleteFolder(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException {
+        String name = getParam(query, "name").strip();
+        if (name.equalsIgnoreCase("Unsorted") || name.equalsIgnoreCase("Others")) {
+            throw new InvalidQuizInputException("That protected folder cannot be deleted.");
+        }
+        int index = -1;
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (studyFolders[i].userId().equalsIgnoreCase(session.user.getUserId())
+                    && studyFolders[i].name().equalsIgnoreCase(name)) index = i;
+        }
+        if (index < 0) throw new InvalidQuizInputException("That folder could not be found.");
+        StudyFolder[] previousFolders = Arrays.copyOf(studyFolders, studyFolderCount);
+        MaterialItem[] previousMaterials = Arrays.copyOf(materials, materialCount);
+        boolean hasMaterials = false;
+        for (int i = 0; i < materialCount; i++) {
+            MaterialItem item = materials[i];
+            if (item.userId().equalsIgnoreCase(session.user.getUserId()) && item.folder().equals(name)) {
+                hasMaterials = true;
+                materials[i] = new MaterialItem(item.id(), item.userId(), item.title(), item.topic(), "Others",
+                        item.storedName(), item.questionIds());
+            }
+        }
+        studyFolders[index] = studyFolders[--studyFolderCount];
+        studyFolders[studyFolderCount] = null;
+        if (hasMaterials) ensureOthersFolder(session.user.getUserId());
+        try { writeFolders(); writeMaterials(); }
+        catch (IOException e) {
+            studyFolders = previousFolders;
+            studyFolderCount = previousFolders.length;
+            materials = previousMaterials;
+            try { writeFolders(); writeMaterials(); } catch (IOException ignored) {}
+            throw e;
+        }
+        json(exchange, materialsJson(session.user.getUserId()));
+    }
+
+    /** Renames a shared quiz/material topic everywhere so history stays consistent. */
+    private static synchronized void renameTopic(HttpExchange exchange, String query)
+            throws IOException, InvalidQuizInputException {
+        String oldName = getParam(query, "name").strip();
+        String form = readText(exchange, 4096);
+        String newName = getParam(form, "newName").strip();
+        if (oldName.isEmpty() || newName.isEmpty() || newName.length() > 100
+                || newName.contains("|") || newName.matches("(?s).*\\p{Cntrl}.*")) {
+            throw new InvalidQuizInputException("Topic names must be 1 to 100 characters.");
+        }
+        boolean found = false;
+        for (int i = 0; i < MANAGER.getQuestionCount(); i++) {
+            String topic = MANAGER.getQuestions()[i].getTopic();
+            if (topic.equalsIgnoreCase(oldName)) found = true;
+            else if (topic.equalsIgnoreCase(newName)) throw new InvalidQuizInputException("A topic with that name already exists.");
+        }
+        for (int i = 0; i < materialCount; i++) {
+            String topic = materials[i].topic();
+            if (topic.equalsIgnoreCase(oldName)) found = true;
+            else if (topic.equalsIgnoreCase(newName)) throw new InvalidQuizInputException("A topic with that name already exists.");
+        }
+        if (!found) throw new InvalidQuizInputException("Choose an existing topic to rename.");
+        String[] questionTopics = new String[MANAGER.getQuestionCount()];
+        for (int i = 0; i < questionTopics.length; i++) questionTopics[i] = MANAGER.getQuestions()[i].getTopic();
+        String[] attemptTopics = new String[MANAGER.getAttemptCount()];
+        for (int i = 0; i < attemptTopics.length; i++) attemptTopics[i] = MANAGER.getAttempts()[i].getTopic();
+        MaterialItem[] previousMaterials = Arrays.copyOf(materials, materialCount);
+        for (int i = 0; i < questionTopics.length; i++) {
+            if (questionTopics[i].equalsIgnoreCase(oldName)) MANAGER.getQuestions()[i].setTopic(newName);
+        }
+        for (int i = 0; i < attemptTopics.length; i++) {
+            if (attemptTopics[i].equalsIgnoreCase(oldName)) MANAGER.getAttempts()[i].setTopic(newName);
+        }
+        for (int i = 0; i < materialCount; i++) {
+            MaterialItem item = materials[i];
+            if (item.topic().equalsIgnoreCase(oldName)) {
+                materials[i] = new MaterialItem(item.id(), item.userId(), item.title(), newName, item.folder(),
+                        item.storedName(), item.questionIds());
+            }
+        }
+        try { FILES.writeQuestions(MANAGER); FILES.writeAttempts(MANAGER); writeMaterials(); }
+        catch (IOException e) {
+            for (int i = 0; i < questionTopics.length; i++) MANAGER.getQuestions()[i].setTopic(questionTopics[i]);
+            for (int i = 0; i < attemptTopics.length; i++) MANAGER.getAttempts()[i].setTopic(attemptTopics[i]);
+            materials = previousMaterials;
+            try { FILES.writeQuestions(MANAGER); FILES.writeAttempts(MANAGER); writeMaterials(); } catch (IOException ignored) {}
+            throw e;
+        }
+        json(exchange, "{\"oldName\":" + quote(oldName) + ",\"newName\":" + quote(newName) + "}");
+    }
+
+    /** Deletes one saved attempt for the signed-in user and persists the change. */
+    private static synchronized void deleteAttempt(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException {
+        String id = getParam(query, "id").strip();
+        QuizAttempt removed = MANAGER.deleteAttempt(session.user.getUserId(), id);
+        if (removed == null) throw new InvalidQuizInputException("That attempt could not be found.");
+        try { FILES.writeAttempts(MANAGER); }
+        catch (IOException e) { MANAGER.addAttempt(removed); throw e; }
+        json(exchange, StudyProgress.forUser(MANAGER, session.user.getUserId()));
+    }
+
+    private static synchronized void moveMaterial(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException {
+        String id = getParam(query, "id");
+        String folder = getParam(readText(exchange, 2048), "folder").strip();
+        int index = findMaterial(session.user.getUserId(), id);
+        if (index < 0) throw new InvalidQuizInputException("That material could not be found.");
+        boolean allowed = false;
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (studyFolders[i].userId().equalsIgnoreCase(session.user.getUserId())
+                    && studyFolders[i].name().equalsIgnoreCase(folder)) allowed = true;
+        }
+        if (!allowed) throw new InvalidQuizInputException("Choose one of your folders.");
+        MaterialItem previous = materials[index];
+        materials[index] = new MaterialItem(previous.id(), previous.userId(), previous.title(), previous.topic(),
+                folder, previous.storedName(), previous.questionIds());
+        try { writeMaterials(); }
+        catch (IOException e) { materials[index] = previous; throw e; }
+        json(exchange, materialsJson(session.user.getUserId()));
+    }
+
+    private static int findMaterial(String userId, String id) {
+        for (int i = 0; i < materialCount; i++) {
+            if (materials[i].userId().equalsIgnoreCase(userId) && materials[i].id().equals(id)) return i;
+        }
+        return -1;
+    }
+
+    private static synchronized void deleteMaterial(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException {
+        int index = findMaterial(session.user.getUserId(), getParam(query, "id"));
+        if (index < 0) throw new InvalidQuizInputException("That material could not be found.");
+        MaterialItem item = materials[index];
+        Question[] previousQuestions = Arrays.copyOf(MANAGER.getQuestions(), MANAGER.getQuestionCount());
+        MaterialItem[] previousMaterials = Arrays.copyOf(materials, materialCount);
+        int previousMaterialCount = materialCount;
+        for (String questionId : item.questionIds()) {
+            for (int j = 0; j < MANAGER.getQuestionCount(); j++) {
+                if (MANAGER.getQuestions()[j].getQuestionId().equalsIgnoreCase(questionId)) {
+                    MANAGER.deleteQuestion(questionId);
+                    break;
+                }
+            }
+        }
+        try {
+            FILES.writeQuestions(MANAGER);
+            materials[index] = materials[--materialCount];
+            materials[materialCount] = null;
+            writeMaterials();
+            Files.deleteIfExists(Path.of("materials", item.storedName()));
+        } catch (IOException e) {
+            MANAGER.restoreQuestions(previousQuestions);
+            materials = previousMaterials;
+            materialCount = previousMaterialCount;
+            try { FILES.writeQuestions(MANAGER); writeMaterials(); } catch (IOException ignored) {}
+            throw e;
+        }
+        json(exchange, "{\"deleted\":true}");
     }
 
     private static void serveFrontend(HttpExchange exchange) throws IOException {
@@ -80,7 +783,7 @@ public class WebServer {
         String route = exchange.getRequestURI().getPath().substring(5);
         String method = exchange.getRequestMethod();
         boolean get = switch (route) {
-            case "me", "questions", "progress", "report" -> true;
+            case "me", "questions", "progress", "report", "favorites", "materials", "ai-history" -> true;
             default -> false;
         };
         if (!method.equals(get ? "GET" : "POST")) {
@@ -92,6 +795,14 @@ public class WebServer {
             Session session = findSession(exchange);
             if (route.equals("login") || route.equals("signup")) {
                 authenticate(exchange, route.equals("signup"));
+                return;
+            }
+            if (route.equals("reset-request")) {
+                requestPasswordReset(exchange);
+                return;
+            }
+            if (route.equals("reset-password")) {
+                resetPassword(exchange);
                 return;
             }
             if (session == null) {
@@ -109,16 +820,48 @@ public class WebServer {
                     json(exchange, "{}");
                 }
                 case "questions" -> json(exchange, bankJson(getParam(query, "topic")));
-                case "generate-slides", "generate-material" -> generate(exchange, query);
+                case "favorites" -> json(exchange, favoritesJson(session.user.getUserId()));
+                case "materials" -> {
+                    ensureOthersFolder(session.user.getUserId());
+                    json(exchange, materialsJson(session.user.getUserId()));
+                }
+                case "material-upload" -> uploadMaterial(exchange, session, query);
+                case "ai-history" -> json(exchange, chatHistoryJson(session.user.getUserId()));
+                case "ai-chat-delete" -> deleteChat(exchange, session, query);
+                case "folder-create" -> createFolder(exchange, session);
+                case "folder-update" -> updateFolder(exchange, session, query);
+                case "folder-delete" -> deleteFolder(exchange, session, query);
+                case "topic-update" -> renameTopic(exchange, query);
+                case "attempt-delete" -> deleteAttempt(exchange, session, query);
+                case "material-folder" -> moveMaterial(exchange, session, query);
+                case "material-delete" -> deleteMaterial(exchange, session, query);
+                case "favorite", "unfavorite" -> {
+                    String id = getParam(query, "id").strip();
+                    boolean exists = false;
+                    for (int i = 0; i < MANAGER.getQuestionCount(); i++) {
+                        if (MANAGER.getQuestions()[i].getQuestionId().equalsIgnoreCase(id)) exists = true;
+                    }
+                    if (!exists) throw new InvalidQuizInputException("That question is no longer in the question bank.");
+                    setFavorite(session.user.getUserId(), id, route.equals("favorite"));
+                    json(exchange, favoritesJson(session.user.getUserId()));
+                }
+                case "generate-slides", "generate-material" -> generate(exchange, query, session.user.getUserId());
                 case "practice" -> startPractice(exchange, session);
                 case "answer" -> answer(exchange, session, query);
+                case "chat" -> respondInChat(exchange, session, query);
                 case "submit" -> json(exchange, finish(session, requirePractice(session, query)));
                 case "abandon" -> abandon(exchange, session, query);
                 case "progress" -> json(exchange, StudyProgress.forUser(MANAGER, session.user.getUserId()));
                 case "ai" -> {
                     String prompt = readText(exchange, 12_000).strip();
-                    if (prompt.isEmpty()) throw new InvalidQuizInputException("Enter a question for the tutor.");
-                    json(exchange, "{\"answer\":" + quote(AI.ask("Act as a student study tutor. Explain clearly and briefly.\n" + prompt)) + "}");
+                    if (prompt.isEmpty() || prompt.length() > 3000) {
+                        throw new InvalidQuizInputException("Enter a tutor question of 1–3,000 characters.");
+                    }
+                    json(exchange, "{\"answer\":" + quote(AI.ask("You are a kind, encouraging study tutor helping a secondary school student. "
+                            + "Answer in plain, friendly Markdown. For how-to questions, start with a short ### heading, "
+                            + "give a brief reassuring sentence, then use numbered steps. Use **bold** for key labels and fenced code blocks for exact text or commands. "
+                            + "Keep each step short and practical, like a clear Gemini help reply. Explain new words simply and add a small example when useful. "
+                            + "Never sound impatient or talk down to the student. Do not output HTML. End with one useful next step.\nStudent question:\n" + prompt)) + "}");
                 }
                 case "delete" -> {
                     Question[] previous = Arrays.copyOf(MANAGER.getQuestions(), MANAGER.getQuestionCount());
@@ -140,13 +883,15 @@ public class WebServer {
                     String payload = readText(exchange, 8192).strip();
                     Question restored = QuizManager.fromFileLine(payload.replace("\\n", "\n"));
                     if (restored == null) throw new InvalidQuizInputException("That question could not be restored.");
+                    Question[] previous = Arrays.copyOf(MANAGER.getQuestions(), MANAGER.getQuestionCount());
                     if (!MANAGER.restoreQuestion(restored)) {
                         throw new InvalidQuizInputException("That question is already in the bank.");
                     }
                     try {
                         FILES.writeQuestions(MANAGER);
                     } catch (IOException e) {
-                        throw new InvalidQuizInputException("The question could not be saved: " + e.getMessage());
+                        MANAGER.restoreQuestions(previous);
+                        throw e;
                     }
                     json(exchange, "{\"restored\":" + quote(restored.getQuestionId()) + "}");
                 }
@@ -165,6 +910,8 @@ public class WebServer {
             error(exchange, 503, e.getMessage());
         } catch (IOException e) {
             error(exchange, 500, "The server could not read or save the data. Try again.");
+        } catch (RuntimeException e) {
+            error(exchange, 500, "Something went wrong on the server. Please try again.");
         }
     }
 
@@ -233,21 +980,53 @@ public class WebServer {
         return "{\"id\":" + quote(user.getUserId()) + ",\"name\":" + quote(user.getName()) + "}";
     }
 
-    private static void generate(HttpExchange exchange, String query)
+    private static void generate(HttpExchange exchange, String query, String userId)
             throws IOException, InvalidQuizInputException, AIServiceException {
         String topic = getParam(query, "topic").strip();
         String quantity = getParam(query, "count");
-        int count = quantity.isEmpty() ? 5 : Integer.parseInt(quantity);
-        String filename = getParam(query, "filename").toLowerCase(Locale.ROOT);
-        byte[] pdf = null;
+        if (topic.isEmpty() || topic.length() > 100 || topic.matches("(?s).*[|\\p{Cntrl}].*")) {
+            throw new InvalidQuizInputException("Enter a topic of 1–100 characters without pipes or line breaks.");
+        }
+        int count;
+        try { count = quantity.isEmpty() ? 5 : Integer.parseInt(quantity); }
+        catch (NumberFormatException e) {
+            throw new InvalidQuizInputException("Questions must be a whole number from 1 to 20.");
+        }
+        if (count < 1 || count > 20) {
+            throw new InvalidQuizInputException("Questions must be a whole number from 1 to 20.");
+        }
+        String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("multipart/")) {
+            throw new InvalidQuizInputException("Upload the file directly using the material upload box.");
+        }
+        String title = getParam(query, "filename").strip();
+        String filename = title.toLowerCase(Locale.ROOT);
+        byte[] attachment = null;
+        String mimeType = "application/pdf";
         String text = null;
-        if (filename.isEmpty()) text = readText(exchange, LearningMaterial.TEXT_LIMIT * 4);
+        byte[] sourceData;
+        String extension;
+        if (filename.isEmpty()) {
+            text = readText(exchange, LearningMaterial.TEXT_LIMIT * 4);
+            sourceData = text.getBytes(StandardCharsets.UTF_8);
+            title = "Pasted notes - " + topic + ".txt";
+            extension = "txt";
+        }
         else {
             byte[] data = readBytes(exchange, LearningMaterial.FILE_LIMIT);
-            String extension = filename.substring(filename.lastIndexOf('.') + 1);
+            sourceData = data;
+            extension = filename.substring(filename.lastIndexOf('.') + 1);
             if (extension.equals("pdf")) {
                 if (!LearningMaterial.isPdf(data)) throw new InvalidQuizInputException("This file does not have a valid PDF header.");
-                pdf = data;
+                attachment = data;
+            } else if (extension.equals("png") || extension.equals("jpg") || extension.equals("jpeg") || extension.equals("webp")) {
+                mimeType = switch (extension) {
+                    case "png" -> "image/png";
+                    case "webp" -> "image/webp";
+                    default -> "image/jpeg";
+                };
+                if (!isImage(data, mimeType)) throw new InvalidQuizInputException("This picture does not match its file type. Choose a PNG, JPG or WebP image.");
+                attachment = data;
             } else text = LearningMaterial.readText(extension, data);
         }
         int previousCount = MANAGER.getQuestionCount();
@@ -255,15 +1034,17 @@ public class WebServer {
         if (!type.equals("mcq") && !type.equals("fill") && !type.equals("mixed")) type = "mixed";
         int added;
         try {
-            added = MANAGER.generateFromMaterial(topic, text, pdf, count, type, AI);
+            added = MANAGER.generateFromMaterial(topic, text, attachment, count, type, AI, mimeType);
         } catch (AIServiceException e) {
             MANAGER.discardAddedQuestions(previousCount);
             throw e;
         }
         try {
             FILES.writeQuestions(MANAGER);
+            saveMaterial(userId, title, topic, sourceData, extension, previousCount);
         } catch (IOException e) {
             MANAGER.discardAddedQuestions(previousCount);
+            try { FILES.writeQuestions(MANAGER); } catch (IOException ignored) {}
             throw e;
         }
         json(exchange, "{\"added\":" + added + ",\"type\":" + quote(type) + ",\"topic\":" + quote(topic) + "}");
@@ -277,7 +1058,7 @@ public class WebServer {
         if (seconds < 0 || seconds > MAX_SECONDS || limit < 0 || limit > 20) {
             throw new InvalidQuizInputException("Choose a valid practice time and question limit.");
         }
-        Question[] all = MANAGER.getQuestionsByTopic(topic);
+        Question[] all = "__favorites__".equals(topic) ? getFavoriteQuestions(session.user.getUserId()) : MANAGER.getQuestionsByTopic(topic);
         if (all.length == 0) throw new InvalidQuizInputException("This topic has no questions yet.");
         Question[] selected = all;
         if (limit != 0) {
@@ -302,7 +1083,7 @@ public class WebServer {
                 if (!contains(selected, question)) selected[found++] = question;
             }
         }
-        Practice practice = new Practice(all[0].getTopic(), selected, seconds);
+        Practice practice = new Practice("__favorites__".equals(topic) ? "Favorites review" : all[0].getTopic(), selected, seconds);
         session.practice = practice;
         json(exchange, "{\"id\":" + quote(practice.id) + ",\"seconds\":" + seconds
                 + ",\"deadline\":" + practice.deadline + ",\"longest\":" + MAX_SECONDS
@@ -334,6 +1115,39 @@ public class WebServer {
         return practice;
     }
 
+    private static void respondInChat(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException, AIServiceException {
+        String prompt = readText(exchange, 12_000).strip();
+        String chatId = getParam(query, "chat");
+        if (prompt.isEmpty() || prompt.length() > 3000 || !chatId.matches("[a-fA-F0-9-]{36}")) {
+            throw new InvalidQuizInputException("Enter a question and start a new tutor chat if needed.");
+        }
+        String answer = askTutor(session.user.getUserId(), chatId, prompt);
+        boolean saved = true;
+        try { saveChatTurn(session.user.getUserId(), chatId, prompt, answer); }
+        catch (IOException e) { saved = false; }
+        json(exchange, "{\"answer\":" + quote(answer) + ",\"historySaved\":" + saved + "}");
+    }
+
+    private static String askTutor(String userId, String chatId, String prompt) throws AIServiceException {
+        StringBuilder context = new StringBuilder();
+        int included = 0;
+        for (int i = chatTurnCount - 1; i >= 0 && included < 6; i--) {
+            ChatTurn turn = chatTurns[i];
+            if (!turn.userId().equalsIgnoreCase(userId) || !turn.chatId().equals(chatId)) continue;
+            String question = turn.question().length() > 1200 ? turn.question().substring(0, 1200) : turn.question();
+            String answer = turn.answer().length() > 1600 ? turn.answer().substring(0, 1600) : turn.answer();
+            context.insert(0, "Student: " + question + "\nTutor: " + answer + "\n");
+            included++;
+        }
+        return AI.ask("You are a kind, encouraging study tutor helping a secondary school student. "
+                + "Answer in plain, friendly Markdown. For how-to questions, start with a short ### heading, "
+                + "give a brief reassuring sentence, then use numbered steps. Use **bold** for key labels and fenced code blocks for exact text or commands. "
+                + "Keep each step short and practical, like a clear Gemini help reply. Explain new words simply and add a small example when useful. "
+                + "Use the earlier turns to understand follow-up questions. Never sound impatient or talk down to the student. "
+                + "Do not output HTML. End with one useful next step.\nEarlier chat:\n" + context + "\nStudent question:\n" + prompt);
+    }
+
     private static void answer(HttpExchange exchange, Session session, String query)
             throws InvalidQuizInputException, IOException {
         Practice practice = requirePractice(session, query);
@@ -356,11 +1170,22 @@ public class WebServer {
             practice.answers[index] = answer;
             practice.nextQuestion++;
         }
-        if (practice.nextQuestion == practice.questions.length) {
-            json(exchange, finish(session, practice));
-        } else {
-            json(exchange, "{\"correct\":" + question.checkAnswer(answer) + ",\"expected\":" + quote(expected(question)) + "}");
+        boolean correct = question.checkAnswer(answer);
+        String expected = expected(question);
+        String explanation;
+        try {
+            explanation = AI.ask("Explain this quiz answer to a secondary school student in one or two short, friendly sentences. "
+                    + "Say what idea makes the correct answer fit. Do not use a heading or repeat the whole question.\nQuestion: "
+                    + question.getPrompt() + "\nStudent answer: " + answer + "\nCorrect answer: " + expected
+                    + "\nWas the student correct? " + correct);
+        } catch (AIServiceException e) {
+            explanation = correct
+                    ? "Good work. Your answer matches the key idea in this question."
+                    : "The correct answer is " + expected + ". Review how it connects to the idea asked about.";
         }
+        json(exchange, "{\"correct\":" + correct + ",\"expected\":" + quote(expected)
+                + ",\"explanation\":" + quote(explanation) + ",\"finished\":"
+                + (practice.nextQuestion == practice.questions.length) + "}");
     }
 
     private static String finish(Session session, Practice practice) throws IOException, InvalidQuizInputException {
@@ -372,15 +1197,19 @@ public class WebServer {
         int total = 0;
         int missed = 0;
         QuizAttempt.Mistake[] mistakes = new QuizAttempt.Mistake[practice.questions.length];
+        QuizAttempt.Review[] reviews = new QuizAttempt.Review[practice.questions.length];
         for (int i = 0; i < practice.questions.length; i++) {
             Question question = practice.questions[i];
             total += question.getPoints();
-            if (question.checkAnswer(practice.answers[i])) score += question.getPoints();
-            else mistakes[missed++] = new QuizAttempt.Mistake(question.getPrompt(),
-                    answerWithOption(question, practice.answers[i]), expected(question));
+            boolean correct = question.checkAnswer(practice.answers[i]);
+            String answer = answerWithOption(question, practice.answers[i]);
+            String expected = expected(question);
+            reviews[i] = new QuizAttempt.Review(question.getPrompt(), answer, expected, correct);
+            if (correct) score += question.getPoints();
+            else mistakes[missed++] = new QuizAttempt.Mistake(question.getPrompt(), answer, expected);
         }
         QuizAttempt attempt = new QuizAttempt(MANAGER.generateNextAttemptId(), session.user.getUserId(),
-                practice.topic, score, total, Arrays.copyOf(mistakes, missed));
+                practice.topic, score, total, Arrays.copyOf(mistakes, missed), reviews);
         FILES.recordAttempt(MANAGER, attempt);
         practice.result = attempt;
         return StudyProgress.attemptJson(attempt);
@@ -457,6 +1286,18 @@ public class WebServer {
         byte[] value = exchange.getRequestBody().readNBytes(limit + 1);
         if (value.length > limit) throw new InvalidQuizInputException("The upload or text exceeds the size limit.");
         return value;
+    }
+
+    private static boolean isImage(byte[] data, String mimeType) {
+        if (mimeType.equals("image/png")) {
+            return data.length >= 8 && (data[0] & 255) == 0x89 && data[1] == 'P' && data[2] == 'N'
+                    && data[3] == 'G' && data[4] == 13 && data[5] == 10 && data[6] == 26 && data[7] == 10;
+        }
+        if (mimeType.equals("image/webp")) {
+            return data.length >= 12 && new String(data, 0, 4, StandardCharsets.US_ASCII).equals("RIFF")
+                    && new String(data, 8, 4, StandardCharsets.US_ASCII).equals("WEBP");
+        }
+        return data.length >= 3 && (data[0] & 255) == 0xFF && (data[1] & 255) == 0xD8 && (data[2] & 255) == 0xFF;
     }
 
     private static String readText(HttpExchange exchange, int limit) throws IOException, InvalidQuizInputException {

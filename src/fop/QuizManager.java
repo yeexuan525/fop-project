@@ -76,6 +76,34 @@ public class QuizManager {
         throw new InvalidQuizInputException("User ID not found. Please Sign Up first.");
     }
 
+    public User findUser(String userId) {
+        if (userId == null) return null;
+        for (int i = 0; i < userCount; i++) {
+            if (users[i].getUserId().equalsIgnoreCase(userId.trim())) return users[i];
+        }
+        return null;
+    }
+
+    User replacePassword(String userId, String password) throws InvalidQuizInputException {
+        for (int i = 0; i < userCount; i++) {
+            if (users[i].getUserId().equalsIgnoreCase(userId.trim())) {
+                User previous = users[i];
+                users[i] = User.register(previous.getUserId(), previous.getName(), password);
+                return previous;
+            }
+        }
+        throw new InvalidQuizInputException("Account not found.");
+    }
+
+    void restoreUser(User previous) {
+        for (int i = 0; i < userCount; i++) {
+            if (users[i].getUserId().equalsIgnoreCase(previous.getUserId())) {
+                users[i] = previous;
+                return;
+            }
+        }
+    }
+
     // ==================== QUESTION ARRAY OPERATIONS ====================
 
     public void addQuestion(Question q) {
@@ -192,11 +220,16 @@ public class QuizManager {
      */
     public int generateFromMaterial(String topic, String text, byte[] pdf, int count, String type, AIHelper aiHelper)
             throws InvalidQuizInputException, AIServiceException {
+        return generateFromMaterial(topic, text, pdf, count, type, aiHelper, "application/pdf");
+    }
+
+    public int generateFromMaterial(String topic, String text, byte[] attachment, int count, String type,
+            AIHelper aiHelper, String mimeType) throws InvalidQuizInputException, AIServiceException {
         topic = topic == null ? "" : topic.strip();
         if (topic.isEmpty() || topic.length() > 100 || topic.matches("(?s).*[|\\p{Cntrl}].*")) {
             throw new InvalidQuizInputException("Enter a topic of 1–100 characters without pipes or line breaks.");
         }
-        if (pdf == null && (text == null || text.isBlank() || text.length() > LearningMaterial.TEXT_LIMIT)) {
+        if (attachment == null && (text == null || text.isBlank() || text.length() > LearningMaterial.TEXT_LIMIT)) {
             throw new InvalidQuizInputException("Provide between 1 and 150,000 characters of study material.");
         }
         if (count < 1 || count > 20) throw new InvalidQuizInputException("Choose between 1 and 20 questions.");
@@ -214,8 +247,8 @@ public class QuizManager {
                 + "MCQ|Question|Option A|Option B|Option C|Option D|B\n"
                 + "FILL|Sentence with _____ blank|Short answer\n"
                 + "Topic label: " + topic + "\n"
-                + (pdf == null ? "Source text:\n" + text : "Source: attached PDF.");
-        String[] lines = (pdf == null ? aiHelper.ask(prompt) : aiHelper.ask(prompt, pdf)).split("\\R");
+                + (attachment == null ? "Source text:\n" + text : "Source: attached study material.");
+        String[] lines = (attachment == null ? aiHelper.ask(prompt) : aiHelper.ask(prompt, attachment, mimeType)).split("\\R");
         String[][] accepted = new String[count][];
         int found = 0;
         int mcqFound = 0;
@@ -282,8 +315,26 @@ public class QuizManager {
         attempts[attemptCount++] = attempt;
     }
 
+    /** Removes a single attempt belonging to the supplied account. */
+    public QuizAttempt deleteAttempt(String userId, String attemptId) {
+        for (int i = 0; i < attemptCount; i++) {
+            QuizAttempt attempt = attempts[i];
+            if (attempt.getUserId().equalsIgnoreCase(userId) && attempt.getAttemptId().equalsIgnoreCase(attemptId)) {
+                for (int j = i; j < attemptCount - 1; j++) attempts[j] = attempts[j + 1];
+                attempts[--attemptCount] = null;
+                return attempt;
+            }
+        }
+        return null;
+    }
+
     public String generateNextAttemptId() {
-        return String.format("A%03d", attemptCount + 1);
+        int largest = 0;
+        for (int i = 0; i < attemptCount; i++) {
+            String id = attempts[i].getAttemptId();
+            if (id != null && id.matches("A\\d+")) largest = Math.max(largest, Integer.parseInt(id.substring(1)));
+        }
+        return String.format("A%03d", largest + 1);
     }
 
     public User[] getUsers() { return users; }

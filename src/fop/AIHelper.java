@@ -26,6 +26,10 @@ public class AIHelper {
     }
 
     public String ask(String prompt, byte[] pdf) throws AIServiceException {
+        return ask(prompt, pdf, "application/pdf");
+    }
+
+    public String ask(String prompt, byte[] attachment, String mimeType) throws AIServiceException {
         String key = System.getenv("GEMINI_API_KEY");
         String model = "gemini-3.5-flash-lite";
         try {
@@ -43,9 +47,9 @@ public class AIHelper {
             if (!model.matches("[a-zA-Z0-9._-]+")) {
                 throw new AIServiceException("The Gemini model name in config.txt is invalid.");
             }
-            String attachment = pdf == null ? "" : ",{\"inline_data\":{\"mime_type\":\"application/pdf\",\"data\":\""
-                    + Base64.getEncoder().encodeToString(pdf) + "\"}}";
-            String body = "{\"contents\":[{\"parts\":[{\"text\":" + quote(prompt) + "}" + attachment + "]}]}";
+            String filePart = attachment == null ? "" : ",{\"inline_data\":{\"mime_type\":"
+                    + quote(mimeType) + ",\"data\":\"" + Base64.getEncoder().encodeToString(attachment) + "\"}}";
+            String body = "{\"contents\":[{\"parts\":[{\"text\":" + quote(prompt) + "}" + filePart + "]}]}";
             URL endpoint = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
                     + model + ":generateContent");
             HttpURLConnection connection = (HttpURLConnection) endpoint.openConnection();

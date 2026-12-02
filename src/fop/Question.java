@@ -15,6 +15,7 @@ public abstract class Question {
 
     public String getQuestionId() { return questionId; }
     public String getTopic() { return topic; }
+    public void setTopic(String topic) { this.topic = topic; }
     public String getPrompt() { return prompt; }
     public String getCorrectAnswer() { return correctAnswer; }
 
