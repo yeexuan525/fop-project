@@ -196,6 +196,11 @@ public class QuizManager {
         questionCount = previous.length;
     }
 
+    void restoreAttempts(QuizAttempt[] previous) {
+        attempts = previous;
+        attemptCount = previous.length;
+    }
+
     public String generateNextQuestionId() {
         int number = questionCount;
         for (int i = 0; i < questionCount; i++) {
@@ -234,7 +239,9 @@ public class QuizManager {
         if (topic.isEmpty() || topic.length() > 100 || topic.matches("(?s).*[|\\p{Cntrl}].*")) {
             throw new InvalidQuizInputException("Enter a topic of 1–100 characters without pipes or line breaks.");
         }
-        if (attachment == null && (text == null || text.isBlank() || text.length() > LearningMaterial.TEXT_LIMIT)) {
+        /* With no attachment and no text, the AI generates from the topic alone. */
+        boolean topicOnly = attachment == null && (text == null || text.isBlank());
+        if (attachment == null && text != null && text.length() > LearningMaterial.TEXT_LIMIT) {
             throw new InvalidQuizInputException("Provide between 1 and 150,000 characters of study material.");
         }
         if (count < 1 || count > 20) throw new InvalidQuizInputException("Choose between 1 and 20 questions.");
@@ -252,8 +259,15 @@ public class QuizManager {
                 + "MCQ|Question|Option A|Option B|Option C|Option D|B\n"
                 + "FILL|Sentence with _____ blank|Short answer\n"
                 + "Topic label: " + topic + "\n"
+<<<<<<< HEAD
                 + (attachment == null ? "Source text:\n" + text : "Use the attached PDF or image as the only source material.");
         String[] lines = aiHelper.ask(prompt, attachment, mimeType).split("\\R");
+=======
+                + (attachment != null ? "Source: attached study material."
+                : topicOnly ? "No source supplied. Use your own reliable knowledge of this topic, at secondary-school level, and keep every answer verifiably correct."
+                : "Source text:\n" + text);
+        String[] lines = (attachment == null ? aiHelper.ask(prompt) : aiHelper.ask(prompt, attachment, mimeType)).split("\\R");
+>>>>>>> minqi-dev
         String[][] accepted = new String[count][];
         int found = 0;
         int mcqFound = 0;
@@ -348,4 +362,5 @@ public class QuizManager {
     public int getQuestionCount() { return questionCount; }
     public QuizAttempt[] getAttempts() { return attempts; }
     public int getAttemptCount() { return attemptCount; }
+    void setAttemptCount(int count) { attemptCount = count; }
 }

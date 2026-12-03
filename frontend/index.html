@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101b32">
+  <meta name="theme-color" content="#3d51e8">
   <meta name="description" content="Study Tutor turns your lecture slides and notes into quizzes, tracks your weak topics, and explains what you missed.">
   <title>Study Tutor | Student workspace</title>
   <link rel="stylesheet" href="/style.css">
@@ -109,9 +109,11 @@
       <p id="app-status" class="status" role="status" aria-live="polite"></p>
       <section id="dashboard" class="view">
         <header class="page-heading dashboard-heading"><div><h1 id="greeting">Welcome</h1><p>Plan your next study session and track your progress.</p></div><a class="button ghost small-button" href="/api/report" download>Export report</a></header>
-        <div class="next-step" data-next-step>
-          <span class="next-step-label">Do this next</span>
-          <span class="next-step-text" id="dashboard-next-step">Press <strong>Continue</strong> to start a practice quiz on the topic you need most.</span>
+        <div class="quick-actions" aria-label="Quick actions">
+          <button type="button" class="quick-action" data-go="materials"><span aria-hidden="true">✦</span><div><strong>Generate quiz with AI</strong><span>Any topic, no file needed</span></div></button>
+          <button type="button" class="quick-action" data-go="practice"><span aria-hidden="true">▷</span><div><strong>Practice a topic</strong><span>Timed or relaxed, your choice</span></div></button>
+          <button type="button" class="quick-action" data-go="tutor"><span aria-hidden="true">✧</span><div><strong>Ask the AI tutor</strong><span>Explain anything step by step</span></div></button>
+          <button type="button" class="quick-action" data-go="mistakes"><span aria-hidden="true">▣</span><div><strong>Review mistakes</strong><span>Fix what you missed</span></div></button>
         </div>
         <div class="hero">
           <div>
@@ -189,20 +191,14 @@
 
       <section id="materials" class="view" hidden>
         <header class="page-heading"><h1>Learning materials</h1><p>Store slides, readings, and notes in easy-to-find folders.</p></header>
-        <div class="next-step" data-next-step>
-          <span class="next-step-label">Do this next</span>
-          <span class="next-step-text" id="materials-next-step">Upload one file — then pick its topic so practice questions match it.</span>
-          <a class="button ghost small-button" href="#practice">Start practicing</a>
-        </div>
         <article class="card upload-card">
           <h2>Upload study material</h2>
-          <p class="muted">Keep your slides and notes tidy in one place.</p>
           <form id="material-upload-form" novalidate>
             <div id="pane-upload" class="source-pane">
               <div class="file-drop" id="file-drop" tabindex="0" role="button" aria-describedby="file-drop-hint">
                 <span class="file-drop-icon" aria-hidden="true">⇪</span>
                 <strong>Drag &amp; drop your file here</strong>
-                <span class="muted" id="file-drop-hint">or <span class="file-drop-browse">browse your computer</span> — PowerPoint (.pptx), PDF, DOCX, TXT or images (PNG, JPG, WebP) · up to 10 MB</span>
+                <span class="muted" id="file-drop-hint">or <span class="file-drop-browse">browse your computer</span> · PPTX, PDF, DOCX, TXT, PNG, JPG, WebP · up to 10 MB</span>
                 <input name="material" type="file" id="material-input" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp" class="visually-hidden" tabindex="-1">
               </div>
               <div id="file-preview" class="file-preview" hidden>
@@ -213,17 +209,18 @@
                 </div>
                 <button type="button" id="file-remove" class="file-remove" title="Remove file">× Remove file</button>
               </div>
-              <p class="muted small">Upload a PowerPoint (.pptx) or a picture of your notes/slides. For older .ppt files, save as .pptx. Pictures are read by the AI tutor.</p>
             </div>
 
-            <label>Topic (optional) <input id="upload-topic" maxlength="100" placeholder="e.g. Java inheritance"></label>
-            <label>Save in folder <select id="upload-folder-select" name="folder"><option value="Others">Others</option></select></label>
-            <p class="muted small">Files without a topic are saved in Others.</p>
+            <div class="upload-details">
+              <label>Topic (optional) <input id="upload-topic" maxlength="100" placeholder="e.g. Java inheritance"></label>
+              <label>Save in folder <select id="upload-folder-select" name="folder"><option value="Others">Others</option></select></label>
+            </div>
             <button class="primary">Save material</button>
             <progress id="upload-progress" class="upload-progress" aria-label="Uploading material" hidden></progress>
             <p id="upload-status" class="status" role="status" aria-live="polite"></p>
           </form>
         </article>
+<<<<<<< HEAD
         <article class="card">
           <h2>Generate a quiz from study material</h2>
           <p class="muted">AI creates questions from your material. Gemini can read PDF and image files; with ILMU, paste their extracted text below.</p>
@@ -246,6 +243,30 @@
               <textarea name="notes" rows="5" maxlength="150000" placeholder="Paste notes or text extracted from a PDF or image"></textarea>
             </label>
             <button class="primary" id="generate-submit">Generate questions</button>
+=======
+        <article class="card generate-card">
+          <div class="card-head"><div><h2>Generate quiz with AI</h2><p class="muted">Type any topic — no file needed — and Gemini writes practice questions for it.</p></div><span class="gen-badge" aria-hidden="true">✦ AI</span></div>
+          <form id="generate-form" novalidate>
+            <div class="generate-grid">
+              <label class="grow">Topic <input id="generate-topic" maxlength="100" placeholder="e.g. Photosynthesis, Java loops, World War 2" list="topic-suggestions" required></label>
+              <label>Questions
+                <select id="generate-count">
+                  <option value="5">5 questions</option>
+                  <option value="10" selected>10 questions</option>
+                  <option value="15">15 questions</option>
+                  <option value="20">20 questions</option>
+                </select>
+              </label>
+              <label>Type
+                <select id="generate-type">
+                  <option value="mixed" selected>Mixed (MCQ + fill-in)</option>
+                  <option value="mcq">Multiple choice only</option>
+                  <option value="fill">Fill-in-the-blank only</option>
+                </select>
+              </label>
+            </div>
+            <button class="primary" id="generate-submit"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Generate questions</span></button>
+>>>>>>> minqi-dev
             <p id="generate-status" class="status" role="status" aria-live="polite"></p>
           </form>
         </article>
@@ -270,48 +291,11 @@
           </form>
           <p id="topic-rename-status" class="status" role="status" aria-live="polite"></p>
         </article>
-        <article class="card" hidden aria-hidden="true">
-          <datalist id="topic-suggestions"></datalist>
-          <div class="card-head">
-            <h2>Generated questions</h2>
-            <span id="bank-count" class="muted small"></span>
-          </div>
-          <p class="muted">Search and sort questions created from your study materials.</p>
-          <div class="filter-row">
-            <label class="grow">Search
-              <span class="search-wrap">
-                <span class="search-icon" aria-hidden="true">⌕</span>
-                <input id="bank-search" type="search" placeholder="Search question text" autocomplete="off">
-              </span>
-            </label>
-            <label class="compact-field">Topic
-              <select id="bank-topic-filter">
-                <option value="">All topics</option>
-              </select>
-            </label>
-            <label class="compact-field">Sort
-              <select id="bank-sort">
-                <option value="id">Newest questions</option>
-                <option value="topic">Topic (A–Z)</option>
-                <option value="type">Question type</option>
-              </select>
-            </label>
-          </div>
-          <p id="bank-status" class="status" role="status" aria-live="polite"></p>
-          <div id="bank" class="list bank-list"></div>
-        </article>
+        <datalist id="topic-suggestions"></datalist>
       </section>
 
       <section id="practice" class="view" hidden>
         <header class="page-heading"><h1>Practice quiz</h1><p>Practice at your pace or use a timer to prepare for exam conditions.</p></header>
-        <div class="next-step" data-next-step>
-          <span class="next-step-label">Do this next</span>
-          <span class="next-step-text" id="practice-next-step">Pick a topic below and press <strong>Start quiz</strong>. That is the fastest way to spot a weak topic.</span>
-        </div>
-        <div class="next-step" data-next-step hidden>
-          <span class="next-step-label">In progress</span>
-          <span class="next-step-text">Answer the current question, then press <strong>Next question</strong> to keep going.</span>
-        </div>
         <article class="card">
           <form id="practice-form" novalidate>
             <p id="practice-topic-status" class="status selected-topic-status" role="status" aria-live="polite">Choose a folder, then choose its quiz topic.</p>
@@ -362,19 +346,10 @@
 
       <section id="favorites" class="view" hidden>
         <header class="page-heading"><h1>Favorite questions</h1><p>Save questions with the star, then come here to review just your favorites.</p></header>
-        <div class="next-step" data-next-step>
-          <span class="next-step-label">Do this next</span>
-          <span class="next-step-text">Press <strong>Practice favorites</strong> to run a quiz made only from the questions you starred.</span>
-        </div>
         <article class="card">
           <div class="card-head">
             <h2>Your saved questions</h2>
             <div class="inline">
-              <label class="compact-field">Topic
-                <select id="favorite-topic-filter">
-                  <option value="">All topics</option>
-                </select>
-              </label>
               <label class="compact-field">Sort by
                 <select id="favorite-sort">
                   <option value="newest">Newest</option>
@@ -385,12 +360,8 @@
               <button type="button" id="practice-favorites" class="primary">Practice favorites</button>
             </div>
           </div>
-          <label class="grow">Search
-            <span class="search-wrap">
-              <span class="search-icon" aria-hidden="true">⌕</span>
-              <input id="favorite-search" type="search" placeholder="Search your saved questions" autocomplete="off">
-            </span>
-          </label>
+          <p class="muted small">Open a folder, then pick one of its topics to see the questions you starred.</p>
+          <div id="favorite-topic-browser" class="practice-topic-browser" aria-label="Choose a folder, then a topic"></div>
           <p id="favorites-status" class="status" role="status" aria-live="polite"></p>
           <div id="favorite-list" class="list bank-list"></div>
         </article>
@@ -398,25 +369,12 @@
 
       <section id="history" class="view" hidden>
         <header class="page-heading"><h1>Quiz history</h1><p>See your saved attempts and scores.</p></header>
-        <div class="next-step" data-next-step>
-          <span class="next-step-label">Do this next</span>
-          <span class="next-step-text">Open an attempt below to see which questions you missed, then fix them in the mistake notebook.</span>
-        </div>
         <article class="card">
           <div class="card-head">
             <h2>Recent attempts</h2>
-            <label class="compact-field">Filter by topic
-              <select id="history-topic-filter">
-                <option value="">All topics</option>
-              </select>
-            </label>
           </div>
-          <label class="grow">Search
-            <span class="search-wrap">
-              <span class="search-icon" aria-hidden="true">⌕</span>
-              <input id="history-search" type="search" placeholder="Search by topic or question" autocomplete="off">
-            </span>
-          </label>
+          <p class="muted small">Open a folder, then pick one of its topics to see the attempts for it.</p>
+          <div id="history-topic-browser" class="practice-topic-browser" aria-label="Choose a folder, then a topic"></div>
           <p id="history-status" class="status" role="status" aria-live="polite"></p>
           <div id="history-list" class="list"></div>
         </article>
@@ -424,30 +382,15 @@
 
       <section id="mistakes" class="view" hidden>
         <header class="page-heading"><h1>Mistake notebook</h1><p>Review missed questions, compare your answer with the correct one, and ask for an explanation.</p></header>
-        <div class="next-step" data-next-step>
-          <span class="next-step-label">Do this next</span>
-          <span class="next-step-text">Filter by topic, open a missed question, then press <strong>Explain with AI tutor</strong> to see it a second way.</span>
-        </div>
         <article class="card">
           <div class="card-head">
             <h2>Missed questions</h2>
-            <label class="compact-field">Topic
-              <select id="mistake-topic-filter">
-                <option value="">All topics</option>
-              </select>
-            </label>
-          </div>
-          <div class="filter-row">
-            <label class="grow">Search
-              <span class="search-wrap">
-                <span class="search-icon" aria-hidden="true">⌕</span>
-                <input id="mistake-search" type="search" placeholder="Search missed questions" autocomplete="off">
-              </span>
-            </label>
             <label class="compact-field">Sort by
               <select id="mistake-sort"><option value="newest">Newest</option><option value="mcq">MCQ first</option><option value="fill">Fill-in-the-blank first</option></select>
             </label>
           </div>
+          <p class="muted small">Open a folder, then pick one of its topics to see the mistakes for it.</p>
+          <div id="mistake-topic-browser" class="practice-topic-browser" aria-label="Choose a folder, then a topic"></div>
           <p id="mistake-status" class="status" role="status" aria-live="polite"></p>
           <div id="mistake-list" class="list"></div>
         </article>
@@ -455,10 +398,6 @@
 
       <section id="tutor" class="view" hidden>
         <header class="page-heading"><h1>AI tutor</h1><p>Understand the idea, see an example, and leave with a useful study tip.</p></header>
-        <div class="next-step" data-next-step>
-          <span class="next-step-label">Do this next</span>
-          <span class="next-step-text">Type one question about the topic you are revising. Follow-up questions in the same chat keep the explanation focused.</span>
-        </div>
         <div class="tutor-toolbar">
           <button type="button" id="tutor-new-chat" class="button ghost">New chat</button>
           <button type="button" id="tutor-history-open" class="button ghost">Search chats</button>
