@@ -129,11 +129,12 @@
           <article class="card metric"><span>Completed quizzes</span><strong id="metric-attempts">0</strong></article>
           <article class="card metric"><span>Marks earned</span><strong id="metric-accuracy">—</strong></article>
           <article class="card metric"><span>Topics practiced</span><strong id="metric-topics">0</strong></article>
+          <article class="card metric streak-metric"><span>Learning streak</span><strong><span id="metric-streak">0</span> <small>days</small></strong><p id="streak-hint" class="muted small">Finish a quiz to start your streak.</p></article>
         </div>
         <div class="dashboard-grid">
           <article class="card">
             <h2>Knowledge heatmap</h2>
-            <p class="muted">Your share of available marks across attempts in each topic.</p>
+            <p class="muted">Your share of available marks across attempts in each topic. Select a topic to jump to its revision actions.</p>
             <div id="heatmap" class="heatmap"></div>
             <div class="legend"><span class="low">Below 60%</span><span class="medium">60–79%</span><span class="high">80% and above</span></div>
           </article>
@@ -146,6 +147,7 @@
           <div class="achievement-summary">
             <div><span class="eyebrow">STUDY POINTS</span><strong><span id="achievement-points">0</span> XP</strong><p id="reward-status" class="muted small">Earn achievements to unlock profile themes.</p></div>
             <div class="reward-picker"><label for="reward-theme">Profile theme</label><select id="reward-theme"><option value="default">Default · 0 XP</option></select><button class="button ghost" id="apply-reward-theme" type="button">Apply theme</button></div>
+            <div class="reward-picker"><label for="avatar-frame">Avatar frame</label><select id="avatar-frame"><option value="default">Classic · 0 XP</option></select><button class="button ghost" id="apply-avatar-frame" type="button">Apply frame</button></div>
           </div>
           <h2>Achievements &amp; rewards</h2>
           <div id="achievements" class="achievements"></div>
@@ -489,6 +491,12 @@
             <div id="chat-transcript" class="chat-transcript" aria-live="polite"></div>
             <div id="tutor-answer" class="tutor-answer" hidden></div>
             <form id="tutor-form" class="tutor-composer" novalidate>
+              <div class="tutor-quick-prompts" id="tutor-quick-prompts" aria-label="Quick questions">
+                <span class="muted small">Quick ask</span>
+                <button type="button" class="chip" data-suggest="Explain the last concept more simply, using short sentences.">Simplify this</button>
+                <button type="button" class="chip" data-suggest="Give me a small Java example for the last concept and explain each important line.">Show a Java example</button>
+                <button type="button" class="chip" data-suggest="Give me one short practice question about the last concept. Do not reveal the answer until I try.">Quiz me</button>
+              </div>
               <label class="tutor-composer-label">Your message<textarea name="prompt" rows="3" maxlength="3000" required aria-describedby="tutor-input-help" placeholder="Ask a follow-up question…"></textarea></label>
               <span id="tutor-input-help" class="visually-hidden">Up to 3,000 characters. Questions are sent to the AI tutor.</span>
               <button class="primary">Ask tutor</button>

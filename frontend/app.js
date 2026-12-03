@@ -18,6 +18,7 @@ const THEME_KEY = "study-tutor-theme";
 let authMode = "login";
 let user;
 let progress;
+let achievementsReady = false;
 let quiz;
 let quickTopic;
 let timer;
@@ -57,6 +58,17 @@ const localDateKey = date => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);
 };
+function localProfileList(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch { return []; }
+}
+
+function saveProfileList(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Current-session feedback still works. */ }
+}
+
 let selectedCalendarDate = localDateKey(new Date());
 let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let editingEventId = "";
@@ -538,10 +550,12 @@ authForm.addEventListener("submit", async event => {
 
 async function enterWorkspace(account) {
   user = account;
+  achievementsReady = false;
   loadTopicColors();
   byId("profile-name").textContent = user.name;
   setAvatar(user.avatar, user.name);
   byId("greeting").textContent = "Welcome, " + user.name;
+  renderStudyStreak();
   byId("auth").hidden = true;
   byId("workspace").hidden = false;
   document.querySelector(".skip-link").href = "#main";
@@ -551,8 +565,12 @@ async function enterWorkspace(account) {
   try {
     await Promise.all([refreshBank(), refreshProgress(), refreshMaterials(), refreshTutorHistory(), refreshSchedule()]);
     await refreshFavorites();
+    achievementsReady = true;
+    refreshAchievementDisplay();
   } catch (error) {
+    achievementsReady = true;
     status("app-status", error.message, true);
+    refreshAchievementDisplay();
   }
 }
 
@@ -805,6 +823,7 @@ async function refreshMaterials() {
       materialsNext.append("Upload one file — then pick its topic so practice questions match it.");
     }
   }
+  refreshAchievementDisplay();
 }
 
 /* ---------- Folder-first browsing ----------
@@ -915,10 +934,25 @@ async function refreshSchedule() {
   checkScheduleReminders();
   clearInterval(reminderInterval);
   reminderInterval = window.setInterval(checkScheduleReminders, 30_000);
+  refreshAchievementDisplay();
 }
 
 function eventsOn(date) {
   return scheduleEvents.filter(item => item.date === date).sort((a, b) => a.time.localeCompare(b.time));
+}
+
+function completedScheduleIds() {
+  return user ? localProfileList("study-tutor-completed-events:" + user.id) : [];
+}
+
+function setScheduleCompletion(event, completed) {
+  const key = "study-tutor-completed-events:" + user.id;
+  const ids = completedScheduleIds().filter(id => id !== event.id);
+  if (completed) ids.push(event.id);
+  saveProfileList(key, ids);
+  renderCalendar();
+  renderSelectedDay();
+  toast(completed ? "Study task completed. Nice work!" : "Study task marked as not done.");
 }
 
 function renderCalendar() {
@@ -932,6 +966,7 @@ function renderCalendar() {
     const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
     const key = localDateKey(date);
     const dayEvents = eventsOn(key);
+    const completed = new Set(completedScheduleIds());
     const button = element("button", "", "calendar-day");
     button.type = "button";
     button.dataset.date = key;
@@ -945,7 +980,8 @@ function renderCalendar() {
     button.append(number);
     const eventDots = element("span", "", "calendar-day-events");
     for (const item of dayEvents.slice(0, 2)) {
-      eventDots.append(element("span", item.title, "calendar-event-chip " + (item.type === "exam" ? "exam-chip" : "study-chip")));
+      eventDots.append(element("span", (completed.has(item.id) ? "✓ " : "") + item.title,
+        "calendar-event-chip " + (item.type === "exam" ? "exam-chip" : "study-chip")));
     }
     if (dayEvents.length > 2) eventDots.append(element("span", "+" + (dayEvents.length - 2) + " more", "calendar-more"));
     button.append(eventDots);
@@ -965,25 +1001,35 @@ function renderSelectedDay() {
   const host = byId("schedule-day-events");
   host.replaceChildren();
   const items = eventsOn(selectedCalendarDate);
+  const completed = new Set(completedScheduleIds());
   if (!items.length) {
     host.append(element("p", "No events planned for this day yet.", "muted"));
     return;
   }
   for (const item of items) {
     const card = element("article", "", "schedule-event-card " + (item.type === "exam" ? "event-exam" : "event-study"));
+    if (completed.has(item.id)) card.classList.add("is-completed");
     const heading = element("div", "", "schedule-event-heading");
     heading.append(element("span", item.type === "exam" ? "EXAM" : "STUDY", "event-kind"),
       element("time", item.time, "schedule-event-time"));
     card.append(heading, element("h3", item.title));
     if (item.notes) card.append(element("p", item.notes, "muted"));
     const actions = element("div", "", "inline schedule-event-actions");
+    if (item.type === "study") {
+      const completeButton = action(completed.has(item.id) ? "✓ Completed · undo" : "Mark complete",
+        () => setScheduleCompletion(item, !completed.has(item.id)), "button ghost small-button task-complete");
+      completeButton.setAttribute("aria-pressed", String(completed.has(item.id)));
+      actions.append(completeButton);
+    }
     actions.append(action("Edit", () => editScheduleEvent(item), "button ghost small-button"));
     actions.append(action("Delete", async () => {
       if (!window.confirm("Delete this calendar event?")) return;
       try {
         const result = await api("schedule-delete?" + new URLSearchParams({ id: item.id }), post());
         scheduleEvents = result.events || [];
+        saveProfileList("study-tutor-completed-events:" + user.id, completedScheduleIds().filter(id => id !== item.id));
         renderCalendar(); renderSelectedDay(); renderUpcomingExam();
+        refreshAchievementDisplay();
         toast("Event deleted.");
       } catch (error) { status("schedule-status", error.message, true); }
     }, "button ghost small-button"));
@@ -1039,9 +1085,11 @@ function checkScheduleReminders() {
   if (!user) return;
   const now = Date.now();
   let shown;
+  const completed = new Set(completedScheduleIds());
   try { shown = new Set(JSON.parse(localStorage.getItem("study-tutor-reminders:" + user.id) || "[]")); }
   catch { shown = new Set(); }
   for (const item of scheduleEvents) {
+    if (item.type === "study" && completed.has(item.id)) continue;
     const eventTime = new Date(item.date + "T" + item.time).getTime();
     const reminderTime = eventTime - Number(item.reminderMinutes || 0) * 60_000;
     if (now < reminderTime || now > eventTime + 5 * 60_000 || shown.has(item.id)) continue;
@@ -1089,6 +1137,7 @@ byId("schedule-form").addEventListener("submit", async event => {
     selectedCalendarDate = form.elements.date.value;
     const chosen = new Date(selectedCalendarDate + "T12:00:00"); calendarMonth = new Date(chosen.getFullYear(), chosen.getMonth(), 1);
     resetScheduleForm(); renderCalendar(); renderSelectedDay(); renderUpcomingExam();
+    refreshAchievementDisplay();
     status("schedule-status", wasEditing ? "Event updated." : "Event added.");
     toast("Calendar updated.");
   } catch (error) { status("schedule-status", error.message, true); }
@@ -1470,6 +1519,7 @@ async function refreshFavorites() {
   if (favoriteOption) favoriteOption.disabled = !favoriteIds.length;
   const selectedFavorites = topicSelect.value === FAVORITES_TOPIC;
   byId("start-practice").disabled = (selectedFavorites ? !favoriteIds.length : !bankQuestions.length) || Boolean(quiz);
+  refreshAchievementDisplay();
 }
 
 async function toggleFavorite(id) {
@@ -1783,7 +1833,50 @@ function attemptReviewCard(attempt) {
   return card;
 }
 
-function achievementDefinitions(data) {
+function achievementContext() {
+  return {
+    materials: (materialData.items || []).length,
+    exams: scheduleEvents.filter(item => item.type === "exam").length,
+    plannedEvents: scheduleEvents.length,
+    tutorTurns: tutorHistory.length,
+    favorites: favoriteIds.length
+  };
+}
+
+function studyStreak() {
+  if (!user) return 0;
+  const days = localProfileList("study-tutor-study-days:" + user.id);
+  const completed = new Set(days.filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)));
+  let cursor = new Date();
+  const today = localDateKey(cursor);
+  if (!completed.has(today)) cursor.setDate(cursor.getDate() - 1);
+  let count = 0;
+  while (completed.has(localDateKey(cursor))) {
+    count++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return count;
+}
+
+function recordStudyDay() {
+  if (!user) return;
+  const key = "study-tutor-study-days:" + user.id;
+  const days = localProfileList(key);
+  const today = localDateKey(new Date());
+  if (!days.includes(today)) days.push(today);
+  saveProfileList(key, days);
+  renderStudyStreak();
+}
+
+function renderStudyStreak() {
+  const count = studyStreak();
+  byId("metric-streak").textContent = count;
+  byId("streak-hint").textContent = count
+    ? "Nice rhythm — finish a quiz tomorrow to keep it going."
+    : "Finish a quiz today to start your streak.";
+}
+
+function achievementDefinitions(data, extras) {
   const attempts = data.history || [];
   const scoreByTopic = new Map();
   let comeback = false;
@@ -1806,21 +1899,34 @@ function achievementDefinitions(data) {
   }
 
   return [
-    { group: "activity", title: "First quiz", detail: "Complete your first quiz", earned: data.attemptCount >= 1, points: 10, icon: "✦" },
-    { group: "results", title: "Perfect score", detail: "Earn full marks on a quiz", earned: data.perfectCount >= 1, points: 20, icon: "★" },
-    { group: "topics", title: "Topic explorer", detail: "Practice three different topics", earned: data.topics.length >= 3, points: 15, icon: "⌖" },
-    { group: "activity", title: "Practice regular", detail: "Complete five quizzes", earned: data.attemptCount >= 5, points: 15, icon: "◷" },
-    { group: "activity", title: "Dedicated learner", detail: "Complete ten quizzes", earned: data.attemptCount >= 10, points: 25, icon: "◆" },
-    { group: "topics", title: "Topic collector", detail: "Practice five different topics", earned: data.topics.length >= 5, points: 20, icon: "▦" },
-    { group: "results", title: "Perfectionist", detail: "Earn five perfect scores", earned: data.perfectCount >= 5, points: 30, icon: "✧" },
-    { group: "results", title: "Accuracy ace", detail: "Reach 80% accuracy after answering ten questions", earned: data.answeredCount >= 10 && data.accuracy >= 80, points: 25, icon: "✓" },
-    { group: "growth", title: "Comeback learner", detail: "Improve a topic score by 20 percentage points", earned: comeback, points: 20, icon: "↗" },
-    { group: "growth", title: "Mistake fixer", detail: "Correct three questions you previously missed", earned: fixed.size >= 3, points: 20, icon: "↻" }
+    { group: "activity", title: "First quiz", detail: "Complete your first quiz", current: data.attemptCount, target: 1, earned: data.attemptCount >= 1, points: 10, icon: "✦" },
+    { group: "results", title: "Perfect score", detail: "Earn full marks on a quiz", current: data.perfectCount, target: 1, earned: data.perfectCount >= 1, points: 20, icon: "★" },
+    { group: "topics", title: "Topic explorer", detail: "Practice three different topics", current: data.topics.length, target: 3, earned: data.topics.length >= 3, points: 15, icon: "⌖" },
+    { group: "activity", title: "Practice regular", detail: "Complete five quizzes", current: data.attemptCount, target: 5, earned: data.attemptCount >= 5, points: 15, icon: "◷" },
+    { group: "activity", title: "Dedicated learner", detail: "Complete ten quizzes", current: data.attemptCount, target: 10, earned: data.attemptCount >= 10, points: 25, icon: "◆" },
+    { group: "topics", title: "Topic collector", detail: "Practice five different topics", current: data.topics.length, target: 5, earned: data.topics.length >= 5, points: 20, icon: "▦" },
+    { group: "results", title: "Perfectionist", detail: "Earn five perfect scores", current: data.perfectCount, target: 5, earned: data.perfectCount >= 5, points: 30, icon: "✧" },
+    { group: "results", title: "Accuracy ace", detail: "Reach 80% accuracy after answering ten questions", current: data.answeredCount, target: 10, earned: data.answeredCount >= 10 && data.accuracy >= 80, points: 25, icon: "✓" },
+    { group: "growth", title: "Comeback learner", detail: "Improve a topic score by 20 percentage points", current: Number(comeback), target: 1, earned: comeback, points: 20, icon: "↗" },
+    { group: "growth", title: "Mistake fixer", detail: "Correct three questions you previously missed", current: fixed.size, target: 3, earned: fixed.size >= 3, points: 20, icon: "↻" },
+    { group: "library", title: "Library builder", detail: "Save three learning materials", current: extras.materials, target: 3, earned: extras.materials >= 3, points: 10, icon: "▤" },
+    { group: "planning", title: "Exam planner", detail: "Add an exam to your calendar", current: extras.exams, target: 1, earned: extras.exams >= 1, points: 10, icon: "▣" },
+    { group: "planning", title: "Steady planner", detail: "Plan five calendar events", current: extras.plannedEvents, target: 5, earned: extras.plannedEvents >= 5, points: 20, icon: "◷" },
+    { group: "tools", title: "Tutor curious", detail: "Ask the AI tutor three questions", current: extras.tutorTurns, target: 3, earned: extras.tutorTurns >= 3, points: 15, icon: "✧" },
+    { group: "tools", title: "Favorite collector", detail: "Save five favorite questions", current: extras.favorites, target: 5, earned: extras.favorites >= 5, points: 15, icon: "☆" }
   ];
 }
 
 function renderAchievementRewards(data) {
-  const definitions = achievementDefinitions(data);
+  const definitions = achievementDefinitions(data, achievementContext());
+  const earnedKey = "study-tutor-earned-achievements:" + user.id;
+  const previousEarned = new Set(localProfileList(earnedKey));
+  let hasPreviousEarned;
+  try { hasPreviousEarned = localStorage.getItem(earnedKey) !== null; } catch { hasPreviousEarned = false; }
+  const currentEarned = definitions.filter(item => item.earned).map(item => item.title);
+  const newlyEarned = achievementsReady && hasPreviousEarned
+    ? currentEarned.filter(title => !previousEarned.has(title)) : [];
+  if (achievementsReady) saveProfileList(earnedKey, currentEarned);
   const points = definitions.reduce((total, item) => total + (item.earned ? item.points : 0), 0);
   byId("achievement-points").textContent = points;
   const host = byId("achievements");
@@ -1829,7 +1935,10 @@ function renderAchievementRewards(data) {
     { id: "activity", title: "Quiz activity" },
     { id: "results", title: "Scores & accuracy" },
     { id: "topics", title: "Topic exploration" },
-    { id: "growth", title: "Growth & review" }
+    { id: "growth", title: "Growth & review" },
+    { id: "library", title: "Learning library" },
+    { id: "planning", title: "Study planning" },
+    { id: "tools", title: "Study tools" }
   ];
   for (const category of categories) {
     const items = definitions.filter(item => item.group === category.id);
@@ -1841,12 +1950,22 @@ function renderAchievementRewards(data) {
     for (const item of items) {
       const badge = element("article", "", "achievement");
       badge.dataset.earned = String(item.earned);
+      if (newlyEarned.includes(item.title)) badge.classList.add("is-newly-earned");
+      const meter = element("div", "", "achievement-progress");
+      const progressBar = element("progress");
+      progressBar.max = item.target;
+      progressBar.value = Math.min(item.current, item.target);
+      progressBar.setAttribute("aria-label", item.title + " progress");
+      meter.append(progressBar, element("span", Math.min(item.current, item.target) + "/" + item.target, "muted small"));
       badge.append(element("span", item.icon, "achievement-icon"), element("strong", item.title),
-        element("p", item.earned ? "Earned · +" + item.points + " XP" : item.detail, "muted"));
+        element("p", item.earned ? "Earned · +" + item.points + " XP" : item.detail, "muted"), meter);
       cards.append(badge);
     }
     section.append(heading, cards);
     host.append(section);
+  }
+  for (const title of newlyEarned) {
+    toast("Achievement unlocked: " + title + "!", "ok");
   }
 
   const rewardThemes = [
@@ -1866,8 +1985,32 @@ function renderAchievementRewards(data) {
     select.append(option);
   }
   select.value = rewardThemes.some(item => item.id === saved && points >= item.points) ? saved : "default";
-  byId("reward-status").textContent = points >= 180 ? "All profile themes are unlocked!" : "Earn " + Math.max(0, rewardThemes.find(item => item.points > points)?.points - points || 0) + " more XP to unlock the next profile theme.";
   document.documentElement.dataset.rewardTheme = select.value;
+
+  const avatarFrames = [
+    { id: "default", label: "Classic", points: 0 },
+    { id: "halo", label: "Halo", points: 60 },
+    { id: "laurel", label: "Laurel", points: 130 },
+    { id: "star", label: "Star ring", points: 210 },
+    { id: "aurora", label: "Aurora", points: 270 }
+  ];
+  const frameSelect = byId("avatar-frame");
+  const savedFrame = (() => { try { return localStorage.getItem("study-tutor-avatar-frame:" + user.id) || "default"; } catch { return "default"; } })();
+  frameSelect.replaceChildren();
+  for (const frame of avatarFrames) {
+    const option = element("option", frame.label + (frame.points ? " · " + frame.points + " XP" : ""));
+    option.value = frame.id;
+    option.disabled = points < frame.points;
+    frameSelect.append(option);
+  }
+  frameSelect.value = avatarFrames.some(item => item.id === savedFrame && points >= item.points) ? savedFrame : "default";
+  byId("avatar").dataset.frame = frameSelect.value;
+  const nextTheme = rewardThemes.filter(item => item.points > points).sort((a, b) => a.points - b.points)[0];
+  const nextFrame = avatarFrames.filter(item => item.points > points).sort((a, b) => a.points - b.points)[0];
+  const nextRewardPoints = Math.min(nextTheme?.points ?? Infinity, nextFrame?.points ?? Infinity);
+  byId("reward-status").textContent = Number.isFinite(nextRewardPoints)
+    ? "Earn " + (nextRewardPoints - points) + " more XP to unlock a profile reward."
+    : "All profile themes and avatar frames are unlocked!";
 }
 
 byId("apply-reward-theme").addEventListener("click", () => {
@@ -1878,6 +2021,19 @@ byId("apply-reward-theme").addEventListener("click", () => {
   catch { /* The chosen theme remains active for this visit. */ }
   toast("Profile theme updated.");
 });
+
+byId("apply-avatar-frame").addEventListener("click", () => {
+  const option = byId("avatar-frame").selectedOptions[0];
+  if (!option || option.disabled) { toast("Earn more study points to unlock that frame.", "error"); return; }
+  byId("avatar").dataset.frame = byId("avatar-frame").value;
+  try { localStorage.setItem("study-tutor-avatar-frame:" + user.id, byId("avatar-frame").value); }
+  catch { /* The selected frame remains active for this visit. */ }
+  toast("Avatar frame updated.");
+});
+
+function refreshAchievementDisplay() {
+  if (progress && user) renderAchievementRewards(progress);
+}
 
 async function refreshProgress() {
   progress = await api("progress");
@@ -1891,14 +2047,22 @@ async function refreshProgress() {
 
   for (const topic of progress.topics) {
     const level = topic.percent < 60 ? "low" : topic.percent < 80 ? "medium" : "high";
-    const tile = element("div", "", "heat-tile " + level);
+    const tile = element("button", "", "heat-tile " + level);
+    tile.type = "button";
+    tile.setAttribute("aria-label", topic.name + ", " + topic.percent + " percent, "
+      + topic.attempts + " attempts. Select to view revision actions.");
+    tile.title = "View revision actions for " + topic.name;
     tile.append(element("span", topic.name), element("strong", topic.percent + "%"),
       element("small", topic.attempts + (topic.attempts === 1 ? " attempt" : " attempts")));
+    tile.addEventListener("click", () => focusTopicRecommendation(topic.name));
     heatmap.append(tile);
   }
-  for (const topic of progress.topics.slice(0, 3)) {
+  for (const topic of progress.topics) {
     const item = listItem(topic.name, [topic.recommendation]);
+    item.dataset.topic = topic.name;
     item.append(action("Practice topic", () => practiceTopic(topic.name)));
+    item.append(action("Review mistakes", () => reviewTopicMistakes(topic.name)));
+    item.append(action("Schedule revision", () => scheduleTopicRevision(topic.name, topic.recommendation)));
     recommendations.append(item);
   }
   if (!progress.topics.length) {
@@ -1944,6 +2108,31 @@ async function refreshProgress() {
   }
 
   renderAchievementRewards(progress);
+}
+
+function focusTopicRecommendation(topicName) {
+  const card = [...byId("recommendations").querySelectorAll(".list-item")]
+    .find(item => item.dataset.topic?.toLowerCase() === topicName.toLowerCase());
+  if (!card) return;
+  card.scrollIntoView({ behavior: "smooth", block: "center" });
+  card.classList.remove("is-highlighted");
+  void card.offsetWidth;
+  card.classList.add("is-highlighted");
+  card.querySelector("button")?.focus({ preventScroll: true });
+  window.setTimeout(() => card.classList.remove("is-highlighted"), 1800);
+}
+
+function reviewTopicMistakes(topicName) {
+  go("mistakes");
+  mistakeTopic = topicName;
+  byId("mistake-topic-filter").value = topicName;
+  renderMistakes();
+  const count = allMistakeEntries().filter(entry => entry.topic.toLowerCase() === topicName.toLowerCase()).length;
+  if (count) {
+    window.setTimeout(() => byId("mistake-list").querySelector(".mistake-card")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+  } else {
+    status("mistake-status", "No missed answers are saved for " + topicName + " yet. Try a short practice round instead.");
+  }
 }
 
 /* Remembers the topic picked inside each history folder. */
@@ -2053,6 +2242,26 @@ function practiceTopic(topic) {
     status("practice-status", "There are no questions left for this topic.", true);
   }
   return Boolean(option);
+}
+
+/* Starts a calendar study event from a personalized weak-topic recommendation. */
+function scheduleTopicRevision(topic, recommendation) {
+  resetScheduleForm();
+  const form = byId("schedule-form");
+  form.elements.title.value = ("Revise " + topic).slice(0, 120);
+  form.elements.notes.value = String(recommendation || ("Review the material and practise questions for " + topic + ".")).slice(0, 500);
+  form.elements.type.value = "study";
+  form.elements.date.value = selectedCalendarDate;
+  form.elements.time.value = "18:00";
+  form.elements.reminder.value = "15";
+  const chosenDate = new Date(selectedCalendarDate + "T12:00:00");
+  calendarMonth = new Date(chosenDate.getFullYear(), chosenDate.getMonth(), 1);
+  go("schedule");
+  renderCalendar();
+  renderSelectedDay();
+  form.scrollIntoView({ behavior: "smooth", block: "center" });
+  status("schedule-status", "Revision session prepared. Choose a date and time, then add it to your calendar.");
+  form.elements.date.focus();
 }
 
 byId("quick-review").addEventListener("click", () => {
@@ -2532,6 +2741,7 @@ function resetQuiz() {
 }
 
 function showResult(result) {
+  recordStudyDay();
   resetQuiz();
   byId("quiz-step").textContent = result.topic;
   byId("quiz-timer").textContent = "";
@@ -2543,6 +2753,11 @@ function showResult(result) {
   byId("quit-quiz").hidden = false;
   byId("quit-quiz").textContent = "Close";
   toast("Quiz saved · " + result.score + "/" + result.total + " marks.");
+  const streakCard = document.querySelector(".streak-metric");
+  streakCard?.classList.remove("is-celebrating");
+  void streakCard?.offsetWidth;
+  streakCard?.classList.add("is-celebrating");
+  window.setTimeout(() => streakCard?.classList.remove("is-celebrating"), 900);
   if (!byId("practice").hidden) byId("quiz-question").focus();
   refreshProgress().catch(error => status("app-status", error.message, true));
 }
@@ -2718,6 +2933,7 @@ async function refreshTutorHistory() {
   byId("tutor-history-open").textContent = "Search chats (" + chatIds.length + ")";
   if (!chatIds.length) {
     host.append(element("p", "Your conversations will appear here after you ask the tutor something.", "muted chat-history-empty"));
+    refreshAchievementDisplay();
     return;
   }
   for (const id of chatIds) {
@@ -2771,6 +2987,7 @@ async function refreshTutorHistory() {
     host.append(row);
   }
   filterChatHistory();
+  refreshAchievementDisplay();
 }
 
 function filterChatHistory() {
@@ -2824,11 +3041,13 @@ function openTutor(prompt) {
 byId("explain-answer").addEventListener("click", () => openTutor(explainPrompt));
 
 
-document.getElementById("tutor-suggestions").addEventListener("click", event => {
-  const chip = event.target.closest("[data-suggest]");
-  if (!chip) return;
-  tutorForm.elements.prompt.value = chip.dataset.suggest;
-  tutorForm.elements.prompt.focus();
+document.querySelectorAll("#tutor-suggestions, #tutor-quick-prompts").forEach(host => {
+  host.addEventListener("click", event => {
+    const chip = event.target.closest("[data-suggest]");
+    if (!chip) return;
+    tutorForm.elements.prompt.value = chip.dataset.suggest;
+    tutorForm.elements.prompt.focus();
+  });
 });
 
 tutorForm.addEventListener("submit", async event => {
