@@ -467,19 +467,20 @@ public class WebServer {
         String storedName = id + "." + extension;
         String[] questionIds = new String[MANAGER.getQuestionCount() - questionStart];
         for (int i = questionStart; i < MANAGER.getQuestionCount(); i++) questionIds[i - questionStart] = MANAGER.getQuestions()[i].getQuestionId();
-        MaterialItem item = new MaterialItem(id, userId, title, topic, topic, storedName, questionIds);
+        /* AI-generated quizzes live in the shared Others folder instead of
+           creating a fresh folder for every topic. */
+        String folder = "Others";
+        ensureOthersFolder(userId);
+        MaterialItem item = new MaterialItem(id, userId, title, topic, folder, storedName, questionIds);
         Path target = Path.of("materials", storedName);
         Files.write(target, data);
         if (materialCount == materials.length) materials = Arrays.copyOf(materials, materials.length * 2);
         materials[materialCount++] = item;
-        boolean folderAdded = addFolderInMemory(new StudyFolder(userId, topic, "#e9efff"));
         try {
             writeMaterials();
-            if (folderAdded) writeFolders();
         } catch (IOException e) {
             materials[--materialCount] = null;
-            if (folderAdded) removeFolderInMemory(userId, topic);
-            try { writeMaterials(); if (folderAdded) writeFolders(); } catch (IOException ignored) {}
+            try { writeMaterials(); } catch (IOException ignored) {}
             Files.deleteIfExists(target);
             throw e;
         }
@@ -784,6 +785,10 @@ public class WebServer {
         Question[] previousQuestions = Arrays.copyOf(MANAGER.getQuestions(), MANAGER.getQuestionCount());
         MaterialItem[] previousMaterials = Arrays.copyOf(materials, materialCount);
         int previousMaterialCount = materialCount;
+        Favorite[] previousFavorites = Arrays.copyOf(favorites, favoriteCount);
+        int previousFavoriteCount = favoriteCount;
+        QuizAttempt[] previousAttempts = Arrays.copyOf(MANAGER.getAttempts(), MANAGER.getAttemptCount());
+        int previousAttemptCount = MANAGER.getAttemptCount();
         for (String questionId : item.questionIds()) {
             for (int j = 0; j < MANAGER.getQuestionCount(); j++) {
                 if (MANAGER.getQuestions()[j].getQuestionId().equalsIgnoreCase(questionId)) {
@@ -792,20 +797,82 @@ public class WebServer {
                 }
             }
         }
+        /* The material owns its topic's data: drop favorites of its questions and
+           the owner's attempts on that topic so practice, history, the mistake
+           notebook and favourites never show entries whose source is gone. */
+        String topic = item.topic().strip();
+        for (int i = favoriteCount - 1; i >= 0; i--) {
+            if (!favorites[i].userId().equalsIgnoreCase(session.user.getUserId())) continue;
+            for (String questionId : item.questionIds()) {
+                if (favorites[i].questionId().equalsIgnoreCase(questionId)) {
+                    favorites[i] = favorites[--favoriteCount];
+                    favorites[favoriteCount] = null;
+                    break;
+                }
+            }
+        }
+        if (!topic.isEmpty()) {
+            for (int i = MANAGER.getAttemptCount() - 1; i >= 0; i--) {
+                QuizAttempt attempt = MANAGER.getAttempts()[i];
+                if (attempt.getUserId().equalsIgnoreCase(session.user.getUserId())
+                        && attempt.getTopic().equalsIgnoreCase(topic)) {
+                    int last = MANAGER.getAttemptCount() - 1;
+                    MANAGER.getAttempts()[i] = MANAGER.getAttempts()[last];
+                    MANAGER.getAttempts()[last] = null;
+                    MANAGER.setAttemptCount(last);
+                }
+            }
+        }
+        /* A folder auto-created for this topic is removed with it, unless another
+           material or the user's own setup still uses it. */
+        boolean folderStillUsed = false;
+        for (int i = 0; i < materialCount; i++) {
+            if (i != index && materials[i].userId().equalsIgnoreCase(session.user.getUserId())
+                    && materials[i].folder().equalsIgnoreCase(item.folder())
+                    && !materials[i].id().equals(item.id())) {
+                folderStillUsed = true;
+                break;
+            }
+        }
+        String previousFolder = item.folder();
+        StudyFolder[] previousFolders = Arrays.copyOf(studyFolders, studyFolderCount);
+        int previousFolderCount = studyFolderCount;
+        boolean removeFolder = !folderStillUsed && !previousFolder.equalsIgnoreCase("Others")
+                && topic.equalsIgnoreCase(previousFolder);
+        if (removeFolder) removeFolderInMemory(session.user.getUserId(), previousFolder);
         try {
             FILES.writeQuestions(MANAGER);
+            FILES.writeAttempts(MANAGER);
+            writeFavorites();
             materials[index] = materials[--materialCount];
             materials[materialCount] = null;
             writeMaterials();
+            if (removeFolder) writeFolders();
             Files.deleteIfExists(Path.of("materials", item.storedName()));
         } catch (IOException e) {
             MANAGER.restoreQuestions(previousQuestions);
+            MANAGER.restoreAttempts(previousAttempts);
+            favorites = previousFavorites;
+            favoriteCount = previousFavoriteCount;
             materials = previousMaterials;
             materialCount = previousMaterialCount;
-            try { FILES.writeQuestions(MANAGER); writeMaterials(); } catch (IOException ignored) {}
+            studyFolders = previousFolders;
+            studyFolderCount = previousFolderCount;
+            try {
+                FILES.writeQuestions(MANAGER);
+                FILES.writeAttempts(MANAGER);
+                writeFavorites();
+                writeMaterials();
+                if (removeFolder) writeFolders();
+            } catch (IOException ignored) {}
             throw e;
         }
         json(exchange, "{\"deleted\":true}");
+    }
+
+    private static void writeFavorites() throws IOException {
+        writeTextFile("favorites.txt", favoriteCount, i ->
+                favorites[i].userId() + "|" + favorites[i].questionId());
     }
 
     private static void serveFrontend(HttpExchange exchange) throws IOException {
@@ -821,6 +888,9 @@ public class WebServer {
             return;
         }
         String type = file.endsWith(".css") ? "text/css" : file.endsWith(".js") ? "application/javascript" : "text/html";
+        /* CSS and JS change as the project is edited, so a short cache keeps the
+           workspace fresh after each restart instead of pinning an old layout. */
+        if (!type.equals("text/html")) exchange.getResponseHeaders().set("Cache-Control", "no-cache");
         send(exchange, 200, type, Files.readString(Path.of("frontend", file)));
     }
 
@@ -1054,8 +1124,11 @@ public class WebServer {
         String extension;
         if (filename.isEmpty()) {
             text = readText(exchange, LearningMaterial.TEXT_LIMIT * 4);
-            sourceData = text.getBytes(StandardCharsets.UTF_8);
-            title = "Pasted notes - " + topic + ".txt";
+            /* An empty body means "generate from the topic alone": the AI writes
+               questions from its own knowledge, like Solvely's topic-only mode. */
+            if (text.isBlank()) text = null;
+            sourceData = (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
+            title = "Generated topic - " + topic + ".txt";
             extension = "txt";
         }
         else {

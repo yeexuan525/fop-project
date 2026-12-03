@@ -29,14 +29,8 @@ let topicColors = {};
 let bankTopic = "";
 let bankQuery = "";
 let bankSort = "id";
-let mistakeTopic = "";
-let mistakeQuery = "";
 let mistakeSort = "newest";
-let historyTopic = "";
-let historyQuery = "";
 let favoriteSort = "newest";
-let favoriteTopic = "";
-let favoriteQuery = "";
 let selectedFile = null;
 let materialData = { items: [], folders: [] };
 let topicFolders = [];
@@ -70,7 +64,6 @@ async function api(route, options) {
       user = null;
       resetQuiz();
       byId("quiz-card").hidden = true;
-      syncPracticeNextStep();
       byId("workspace").hidden = true;
       byId("auth").hidden = false;
       document.querySelector(".skip-link").href = "#auth-title";
@@ -156,7 +149,7 @@ function applyTheme(theme) {
   }
   byId("theme-icon").textContent = dark ? "☀" : "☾";
   byId("theme-label").textContent = dark ? "Light mode" : "Dark mode";
-  document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#0d1526" : "#101b32");
+  document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#15132a" : "#3d51e8");
 }
 
 function toggleTheme() {
@@ -312,6 +305,9 @@ document.addEventListener("click", event => {
     event.preventDefault();
     go(link.hash.slice(1));
   }
+  /* Dashboard shortcut tiles navigate the same way as sidebar links. */
+  const tile = event.target.closest(".quick-action[data-go]");
+  if (tile) go(tile.dataset.go);
 });
 
 /* ------------------------------------------------------------------ */
@@ -641,7 +637,8 @@ async function refreshBank(preferred = topicSelect.value) {
   favoriteOption.disabled = favoriteIds.length === 0;
   topicSelect.append(favoriteOption);
 
-  fillTopicFilter(byId("bank-topic-filter"), topicNames, "All topics", bankTopic);
+  const bankFilter = byId("bank-topic-filter");
+  if (bankFilter) fillTopicFilter(bankFilter, topicNames, "All topics", bankTopic);
   if (!topicNames.some(topic => topic.toLowerCase() === bankTopic.toLowerCase())) bankTopic = "";
   renderBank();
   renderPracticeTopicBrowser();
@@ -748,20 +745,6 @@ async function refreshMaterials() {
     renderHistory();
   }
   renderPracticeTopicBrowser();
-  const materialsNext = byId("materials-next-step");
-  if (materialsNext) {
-    materialsNext.replaceChildren();
-    const count = (materialData.items || []).length;
-    if (count) {
-      materialsNext.append("You have ");
-      materialsNext.append(element("strong", count + (count === 1 ? " file" : " files")));
-      materialsNext.append(" saved. Generate a quiz from them in ");
-      materialsNext.append(element("strong", "Practice"));
-      materialsNext.append(".");
-    } else {
-      materialsNext.append("Upload one file — then pick its topic so practice questions match it.");
-    }
-  }
 }
 
 /* ---------- Folder-first browsing ----------
@@ -772,7 +755,8 @@ async function refreshMaterials() {
 const OTHERS_FOLDER = "Others";
 
 /* Map every known topic to the folder that holds it. Materials are the source
-   of truth; anything not attached to a material falls into "Other topics". */
+   of truth; anything not attached to a material sits in the shared Others
+   folder so no separate "Other topics" bucket ever appears. */
 function topicFolderMap() {
   const map = new Map();
   /* Server-provided map wins: it knows the folder even for a topic whose
@@ -817,7 +801,7 @@ function groupByFolder(entries) {
   const groups = new Map();
   for (const entry of entries) {
     const topic = String(entry.topic || "").trim();
-    const folder = map.get(topic.toLowerCase()) || "Other topics";
+    const folder = map.get(topic.toLowerCase()) || OTHERS_FOLDER;
     if (!groups.has(folder)) groups.set(folder, []);
     groups.get(folder).push(entry);
   }
@@ -978,6 +962,9 @@ function renderMaterials(data) {
       renameInput.value = name;
     }
     const rename = action("✎", () => {
+      /* Expand first: a collapsed folder with a hidden summary looks like the
+         folder disappeared, which reads as the pencil "hiding" it. */
+      folder.open = true;
       heading.hidden = true;
       renameForm.hidden = false;
       renameInput.focus();
@@ -1113,6 +1100,8 @@ function startTopicRename(row, topic, topicColor) {
   cancel.type = "button";
   form.append(input, save, cancel);
   row.replaceChildren(form);
+  /* Keep the owning folder open so the inline editor stays in view. */
+  row.closest("details")?.setAttribute("open", "");
   input.focus();
   input.select();
 
@@ -1173,31 +1162,23 @@ byId("folder-form").addEventListener("submit", async event => {
   } catch (error) { status("materials-status", error.message, true); }
 });
 
+/* Remembers the topic picked inside each favourites folder. */
+const favoriteFolderTopic = new Map();
+
 async function refreshFavorites() {
   const result = await api("favorites");
   favoriteIds = Array.isArray(result.ids) ? result.ids.map(String) : [];
   const list = byId("favorite-list");
   list.replaceChildren();
   const saved = bankQuestions.filter(item => isFavorite(item.id));
-  const topics = [...new Set(saved.map(item => String(item.topic || "").trim()).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b));
-  fillTopicFilter(byId("favorite-topic-filter"), topics, "All topics", favoriteTopic);
-  if (favoriteTopic && !topics.some(topic => topic.toLowerCase() === favoriteTopic.toLowerCase())) {
-    favoriteTopic = "";
-  }
   let visible = saved;
-  if (favoriteTopic) {
-    visible = visible.filter(item => String(item.topic || "").toLowerCase() === favoriteTopic.toLowerCase());
-  }
-  const query = favoriteQuery.trim().toLowerCase();
-  if (query) {
-    visible = visible.filter(item => String(item.prompt || "").toLowerCase().includes(query)
-      || String(item.topic || "").toLowerCase().includes(query));
-  }
   if (favoriteSort === "mcq" || favoriteSort === "fill") {
     visible.sort((a, b) => (Number(Array.isArray(b.options)) - Number(Array.isArray(a.options)))
       * (favoriteSort === "mcq" ? 1 : -1));
   } else visible.sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
+
+  /* Folder -> topic browser, the same shape as every other topic page. */
+  renderFavoriteTopicBrowser(saved);
 
   /* Folder first, then topic, so a long favourites list stays navigable. */
   if (visible.length) {
@@ -1212,7 +1193,12 @@ async function refreshFavorites() {
       summary.append(element("span", group.items.length + (group.items.length === 1 ? " question" : " questions"), "folder-tree-count"));
       node.append(summary);
       const inner = element("div", "", "folder-tree-topics favorite-folder-body");
-      for (const entry of group.items) inner.append(bankCard(entry.item));
+      /* Cards below; topic picking happens in the browser above the list. */
+      const activeTopic = favoriteFolderTopic.get(group.folder) || "";
+      for (const entry of group.items) {
+        if (activeTopic && String(entry.topic || "").toLowerCase() !== activeTopic.toLowerCase()) continue;
+        inner.append(bankCard(entry.item));
+      }
       node.append(inner);
       list.append(node);
     }
@@ -1220,7 +1206,7 @@ async function refreshFavorites() {
   const count = visible.length;
   status("favorites-status", count
     ? count + " saved question" + (count === 1 ? "" : "s")
-    : (saved.length ? "No saved questions match your search." : "No favorites yet. Save one while reviewing or practicing."));
+    : "No favorites yet. Save one while reviewing or practicing.");
   byId("practice-favorites").disabled = !favoriteIds.length || Boolean(quiz);
   const favoriteOption = topicSelect.querySelector('option[value="' + FAVORITES_TOPIC + '"]');
   if (favoriteOption) favoriteOption.disabled = !favoriteIds.length;
@@ -1254,20 +1240,62 @@ byId("practice-favorites").addEventListener("click", () => {
   go("practice");
 });
 
+/* The folder -> topic browser above the favourites list. */
+function renderFavoriteTopicBrowser(saved) {
+  const host = byId("favorite-topic-browser");
+  if (!host) return;
+  const previousOpen = new Map([...host.querySelectorAll("details")].map(node => [node.dataset.folder, node.open]));
+  host.replaceChildren();
+  if (!saved.length) {
+    host.append(element("p", "Star questions while practicing and their topics appear here.", "muted small"));
+    return;
+  }
+  const groups = groupByFolder(saved.map(item => ({ topic: String(item.topic || "").trim(), item })));
+  const tree = element("div", "", "folder-tree");
+  for (const group of groups) {
+    const details = element("details", "", "folder-tree-node");
+    details.dataset.folder = group.folder;
+    details.open = previousOpen.has(group.folder) ? previousOpen.get(group.folder) : false;
+    const summary = element("summary", "", "folder-tree-summary");
+    summary.append(element("span", group.folder, "folder-tree-name"));
+    const topicsInGroup = [...new Set(group.items.map(entry => String(entry.topic || "").trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b));
+    summary.append(element("span", topicsInGroup.length + (topicsInGroup.length === 1 ? " topic" : " topics"), "folder-tree-count"));
+    details.append(summary);
+    const body = element("div", "", "folder-tree-topics");
+    const all = action("All topics", () => setFavoriteTopic(group.folder, ""), "folder-tree-topic folder-topic-chip");
+    all.dataset.topic = "";
+    all.setAttribute("aria-pressed", String(!favoriteFolderTopic.get(group.folder)));
+    body.append(all);
+    for (const topic of topicsInGroup) {
+      const chip = action(topic, () => setFavoriteTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
+      chip.dataset.topic = topic;
+      chip.setAttribute("aria-pressed", String((favoriteFolderTopic.get(group.folder) || "").toLowerCase() === topic.toLowerCase()));
+      styleTopicPill(chip, topic);
+      body.append(chip);
+    }
+    details.append(body);
+    tree.append(details);
+  }
+  host.append(tree);
+}
+
+function setFavoriteTopic(folder, topic) {
+  if (topic) favoriteFolderTopic.set(folder, topic);
+  else favoriteFolderTopic.delete(folder);
+  refreshFavorites();
+  /* Keep the folder the student is working in open after the re-render. */
+  const node = byId("favorite-list")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
+  if (node) node.open = true;
+  const browserNode = byId("favorite-topic-browser")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
+  if (browserNode) browserNode.open = true;
+}
+
 byId("favorite-sort").addEventListener("change", event => {
   favoriteSort = event.currentTarget.value;
   refreshFavorites();
 });
 
-byId("favorite-topic-filter").addEventListener("change", event => {
-  favoriteTopic = event.currentTarget.value;
-  refreshFavorites();
-});
-
-byId("favorite-search").addEventListener("input", event => {
-  favoriteQuery = event.currentTarget.value;
-  refreshFavorites();
-});
 
 practiceForm.elements.mode.addEventListener("change", event => {
   byId("custom-time-wrap").hidden = event.currentTarget.value !== "custom";
@@ -1305,6 +1333,8 @@ function visibleBankQuestions() {
 
 function renderBank() {
   const bank = byId("bank");
+  /* The materials page no longer shows the question bank card. */
+  if (!bank) return;
   bank.replaceChildren();
   const visible = visibleBankQuestions();
   for (const item of visible) bank.append(bankCard(item));
@@ -1314,23 +1344,24 @@ function renderBank() {
       : "No questions yet. Add material to generate your first quiz.";
     bank.append(element("p", message, "muted filter-empty"));
   }
-  byId("bank-count").textContent = bankQuestions.length
+  const countNode = byId("bank-count");
+  if (countNode) countNode.textContent = bankQuestions.length
     ? visible.length + " of " + bankQuestions.length + " question" + (bankQuestions.length === 1 ? "" : "s")
     : "";
   status("bank-status");
 }
 
-byId("bank-topic-filter").addEventListener("change", event => {
+byId("bank-topic-filter")?.addEventListener("change", event => {
   bankTopic = event.currentTarget.value;
   renderBank();
 });
 
-byId("bank-search").addEventListener("input", event => {
+byId("bank-search")?.addEventListener("input", event => {
   bankQuery = event.currentTarget.value;
   renderBank();
 });
 
-byId("bank-sort").addEventListener("change", event => {
+byId("bank-sort")?.addEventListener("change", event => {
   bankSort = event.currentTarget.value;
   renderBank();
 });
@@ -1386,24 +1417,14 @@ const mistakeFolderTopic = new Map();
 
 function renderMistakes() {
   const allMistakes = allMistakeEntries();
-  const topics = [...new Map(allMistakes.map(item => [item.topic.toLowerCase(), item.topic])).values()]
-    .sort((a, b) => a.localeCompare(b));
-  fillTopicFilter(byId("mistake-topic-filter"), topics, "All topics", mistakeTopic);
-  if (!topics.some(topic => topic.toLowerCase() === mistakeTopic.toLowerCase())) mistakeTopic = "";
+
+  /* The topic picker is a folder -> topic browser, matching the practice page:
+     open a folder, then click one of its topics below it. */
+  renderMistakeTopicBrowser(allMistakes);
 
   const list = byId("mistake-list");
   list.replaceChildren();
-  let visible = allMistakes;
-  if (mistakeTopic) {
-    visible = visible.filter(item => item.topic.toLowerCase() === mistakeTopic.toLowerCase());
-  }
-  const query = mistakeQuery.trim().toLowerCase();
-  if (query) {
-    visible = visible.filter(item => item.mistake.prompt.toLowerCase().includes(query)
-      || item.mistake.expected.toLowerCase().includes(query)
-      || item.topic.toLowerCase().includes(query));
-  }
-  const ordered = [...visible];
+  const ordered = [...allMistakes];
   if (mistakeSort === "mcq" || mistakeSort === "fill") {
     ordered.sort((a, b) => {
       const aMcq = Array.isArray(bankQuestions.find(question => question.prompt === a.mistake.prompt)?.options);
@@ -1418,10 +1439,9 @@ function renderMistakes() {
   const previousOpen = new Map([...listHost.querySelectorAll("details[data-folder]")].map(node => [node.dataset.folder, node.open]));
   const groups = groupByFolder(ordered);
   if (!groups.length) {
-    const message = allMistakes.length
-      ? (query.trim() ? "No mistakes match your search." : "No mistakes for this topic. Nice work.")
-      : "Missed questions will appear here after a quiz.";
-    list.append(element("p", message, "muted filter-empty"));
+    list.append(element("p", allMistakes.length
+      ? "No mistakes for this topic. Nice work."
+      : "Missed questions will appear here after a quiz.", "muted filter-empty"));
     status("mistake-status");
     return;
   }
@@ -1433,23 +1453,8 @@ function renderMistakes() {
     summary.append(element("span", group.folder, "folder-tree-name"));
     summary.append(element("span", group.items.length + (group.items.length === 1 ? " mistake" : " mistakes"), "folder-tree-count"));
     node.append(summary);
-    /* Topics first, cards second: a folder with many topics stays short
-       until the student picks the one they want to revise. */
-    const topicsInGroup = [...new Set(group.items.map(item => item.topic).filter(Boolean))]
-      .sort((a, b) => a.localeCompare(b));
+    /* Cards below; topic picking happens in the browser above the list. */
     const body = element("div", "", "folder-tree-topics mistake-folder-body");
-    if (topicsInGroup.length > 1) {
-      const chips = element("div", "", "folder-topic-chips");
-      const all = action("All topics", () => setMistakeTopic(group.folder, ""), "folder-tree-topic folder-topic-chip");
-      all.dataset.topic = "";
-      chips.append(all);
-      for (const topic of topicsInGroup) {
-        const chip = action(topic, () => setMistakeTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
-        chip.dataset.topic = topic;
-        chips.append(chip);
-      }
-      body.append(chips);
-    }
     const activeTopic = mistakeFolderTopic.get(group.folder) || "";
     for (const item of group.items) {
       if (activeTopic && item.topic.toLowerCase() !== activeTopic.toLowerCase()) continue;
@@ -1461,6 +1466,47 @@ function renderMistakes() {
   status("mistake-status");
 }
 
+/* The folder -> topic browser above the mistake list. Topics are buttons laid
+   out below the folder name, so picking one filters the cards under it. */
+function renderMistakeTopicBrowser(entries) {
+  const host = byId("mistake-topic-browser");
+  if (!host) return;
+  const previousOpen = new Map([...host.querySelectorAll("details")].map(node => [node.dataset.folder, node.open]));
+  host.replaceChildren();
+  if (!entries.length) {
+    host.append(element("p", "Your topics appear here after your first quiz.", "muted small"));
+    return;
+  }
+  const groups = groupByFolder(entries.map(entry => ({ topic: entry.topic, mistake: entry.mistake })));
+  const tree = element("div", "", "folder-tree");
+  for (const group of groups) {
+    const details = element("details", "", "folder-tree-node");
+    details.dataset.folder = group.folder;
+    details.open = previousOpen.has(group.folder) ? previousOpen.get(group.folder) : false;
+    const summary = element("summary", "", "folder-tree-summary");
+    summary.append(element("span", group.folder, "folder-tree-name"));
+    const topicsInGroup = [...new Set(group.items.map(item => String(item.topic || "").trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b));
+    summary.append(element("span", topicsInGroup.length + (topicsInGroup.length === 1 ? " topic" : " topics"), "folder-tree-count"));
+    details.append(summary);
+    const body = element("div", "", "folder-tree-topics");
+    const all = action("All topics", () => setMistakeTopic(group.folder, ""), "folder-tree-topic folder-topic-chip");
+    all.dataset.topic = "";
+    all.setAttribute("aria-pressed", String(!mistakeFolderTopic.get(group.folder)));
+    body.append(all);
+    for (const topic of topicsInGroup) {
+      const chip = action(topic, () => setMistakeTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
+      chip.dataset.topic = topic;
+      chip.setAttribute("aria-pressed", String((mistakeFolderTopic.get(group.folder) || "").toLowerCase() === topic.toLowerCase()));
+      styleTopicPill(chip, topic);
+      body.append(chip);
+    }
+    details.append(body);
+    tree.append(details);
+  }
+  host.append(tree);
+}
+
 function setMistakeTopic(folder, topic) {
   if (topic) mistakeFolderTopic.set(folder, topic);
   else mistakeFolderTopic.delete(folder);
@@ -1468,17 +1514,9 @@ function setMistakeTopic(folder, topic) {
   /* Keep the folder the student is working in open after the re-render. */
   const node = byId("mistake-list")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
   if (node) node.open = true;
+  const browserNode = byId("mistake-topic-browser")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
+  if (browserNode) browserNode.open = true;
 }
-
-byId("mistake-topic-filter").addEventListener("change", event => {
-  mistakeTopic = event.currentTarget.value;
-  renderMistakes();
-});
-
-byId("mistake-search").addEventListener("input", event => {
-  mistakeQuery = event.currentTarget.value;
-  renderMistakes();
-});
 
 byId("mistake-sort").addEventListener("change", event => {
   mistakeSort = event.currentTarget.value;
@@ -1572,26 +1610,10 @@ async function refreshProgress() {
     : "Take a practice quiz to see which topics to revise first.";
   byId("quick-review").textContent = "Continue";
 
-  const dashboardNext = byId("dashboard-next-step");
-  if (dashboardNext) {
-    dashboardNext.replaceChildren();
-    if (focus) {
-      dashboardNext.append("Press ");
-      dashboardNext.append(element("strong", "Continue"));
-      dashboardNext.append(" to practise ");
-      dashboardNext.append(element("strong", focus.name));
-      dashboardNext.append(" — your weakest topic right now.");
-    } else {
-      dashboardNext.append("Upload a slide deck in ");
-      dashboardNext.append(element("strong", "Materials"));
-      dashboardNext.append(", then come back here for a personalised revision plan.");
-    }
-  }
-
   renderHistory();
   renderMistakes();
   /* If the topic-to-folder map has not loaded yet, group again once it has so
-     cards never stay stuck in the "Other topics" bucket. */
+     cards never stay stuck in the wrong folder bucket. */
   if (!topicFolders.length) {
     api("topic-folders").then(result => {
       const folders = Array.isArray(result?.folders) ? result.folders : [];
@@ -1622,33 +1644,15 @@ const historyFolderTopic = new Map();
 
 function renderHistory() {
   const attempts = Array.isArray(progress?.history) ? progress.history : [];
-  const topics = [...new Set(attempts.map(attempt => String(attempt?.topic || "").trim()).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b));
-  fillTopicFilter(byId("history-topic-filter"), topics, "All topics", historyTopic);
-  if (historyTopic && !topics.some(topic => topic.toLowerCase() === historyTopic.toLowerCase())) {
-    historyTopic = "";
-  }
+
+  /* Folder -> topic browser, the same shape as practice and the notebook. */
+  renderHistoryTopicBrowser(attempts.filter(Boolean));
 
   const list = byId("history-list");
   list.replaceChildren();
-  let visible = attempts.filter(Boolean);
-  if (historyTopic) {
-    visible = visible.filter(attempt => String(attempt.topic || "").toLowerCase() === historyTopic.toLowerCase());
-  }
-  const query = historyQuery.trim().toLowerCase();
-  if (query) {
-    visible = visible.filter(attempt => {
-      const topic = String(attempt.topic || "").toLowerCase();
-      if (topic.includes(query)) return true;
-      const mistakes = Array.isArray(attempt.mistakes) ? attempt.mistakes : [];
-      return mistakes.some(mistake => String(mistake?.prompt || "").toLowerCase().includes(query));
-    });
-  }
+  const visible = attempts.filter(Boolean);
   if (!visible.length) {
-    const message = attempts.length
-      ? "No attempts match your search. Try a different topic or word."
-      : "Your completed attempts will appear here.";
-    list.append(element("p", message, "muted filter-empty"));
+    list.append(element("p", "Your completed attempts will appear here.", "muted filter-empty"));
     status("history-status");
     return;
   }
@@ -1666,24 +1670,7 @@ function renderHistory() {
     summary.append(element("span", group.items.length + (group.items.length === 1 ? " attempt" : " attempts"), "folder-tree-count"));
     node.append(summary);
     const inner = element("div", "", "folder-tree-topics history-folder-body");
-    /* Pick a topic inside the folder before the attempt cards appear. */
-    const topicsInGroup = [...new Set(group.items.map(entry => String(entry.topic || "").trim()).filter(Boolean))]
-      .sort((a, b) => a.localeCompare(b));
-    if (topicsInGroup.length > 1) {
-      const chips = element("div", "", "folder-topic-chips");
-      const active = historyFolderTopic.get(group.folder) || "";
-      const all = action("All topics", () => setHistoryTopic(group.folder, ""), "folder-tree-topic folder-topic-chip");
-      all.dataset.topic = "";
-      all.setAttribute("aria-pressed", String(!active));
-      chips.append(all);
-      for (const topic of topicsInGroup) {
-        const chip = action(topic, () => setHistoryTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
-        chip.dataset.topic = topic;
-        chip.setAttribute("aria-pressed", String(active.toLowerCase() === topic.toLowerCase()));
-        chips.append(chip);
-      }
-      inner.append(chips);
-    }
+    /* Cards below; topic picking happens in the browser above the list. */
     const activeTopic = historyFolderTopic.get(group.folder) || "";
     for (const entry of group.items) {
       if (activeTopic && String(entry.topic || "").toLowerCase() !== activeTopic.toLowerCase()) continue;
@@ -1695,23 +1682,55 @@ function renderHistory() {
   status("history-status");
 }
 
+/* The folder -> topic browser above the history list. */
+function renderHistoryTopicBrowser(attempts) {
+  const host = byId("history-topic-browser");
+  if (!host) return;
+  const previousOpen = new Map([...host.querySelectorAll("details")].map(node => [node.dataset.folder, node.open]));
+  host.replaceChildren();
+  if (!attempts.length) {
+    host.append(element("p", "Your topics appear here after your first quiz.", "muted small"));
+    return;
+  }
+  const groups = groupByFolder(attempts.map(attempt => ({ topic: String(attempt.topic || "").trim(), attempt })));
+  const tree = element("div", "", "folder-tree");
+  for (const group of groups) {
+    const details = element("details", "", "folder-tree-node");
+    details.dataset.folder = group.folder;
+    details.open = previousOpen.has(group.folder) ? previousOpen.get(group.folder) : false;
+    const summary = element("summary", "", "folder-tree-summary");
+    summary.append(element("span", group.folder, "folder-tree-name"));
+    const topicsInGroup = [...new Set(group.items.map(entry => String(entry.topic || "").trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b));
+    summary.append(element("span", topicsInGroup.length + (topicsInGroup.length === 1 ? " topic" : " topics"), "folder-tree-count"));
+    details.append(summary);
+    const body = element("div", "", "folder-tree-topics");
+    const all = action("All topics", () => setHistoryTopic(group.folder, ""), "folder-tree-topic folder-topic-chip");
+    all.dataset.topic = "";
+    all.setAttribute("aria-pressed", String(!historyFolderTopic.get(group.folder)));
+    body.append(all);
+    for (const topic of topicsInGroup) {
+      const chip = action(topic, () => setHistoryTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
+      chip.dataset.topic = topic;
+      chip.setAttribute("aria-pressed", String((historyFolderTopic.get(group.folder) || "").toLowerCase() === topic.toLowerCase()));
+      styleTopicPill(chip, topic);
+      body.append(chip);
+    }
+    details.append(body);
+    tree.append(details);
+  }
+  host.append(tree);
+}
+
 function setHistoryTopic(folder, topic) {
   if (topic) historyFolderTopic.set(folder, topic);
   else historyFolderTopic.delete(folder);
   renderHistory();
   const node = byId("history-list")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
   if (node) node.open = true;
+  const browserNode = byId("history-topic-browser")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
+  if (browserNode) browserNode.open = true;
 }
-
-byId("history-topic-filter").addEventListener("change", event => {
-  historyTopic = event.currentTarget.value;
-  renderHistory();
-});
-
-byId("history-search").addEventListener("input", event => {
-  historyQuery = event.currentTarget.value;
-  renderHistory();
-});
 
 function practiceTopic(topic) {
   go("practice");
@@ -1854,17 +1873,18 @@ const backToTop = byId("back-to-top");
 const chatToBottom = byId("chat-to-bottom");
 let jumpedToBottom = false;
 function updateScrollButtons() {
-  backToTop.hidden = window.scrollY < 400;
   const scrollable = document.documentElement.scrollHeight - window.innerHeight;
-  /* Only offer the jump button when there is somewhere to jump to, and stay
-     hidden while the end of the chat is already in view. */
   const remaining = scrollable - window.scrollY;
-  const nearBottom = scrollable > 40 && remaining <= 24;
-  /* Once the user has jumped to the end, the button has done its job and
-     stays out of the way until they scroll back up. */
+  const nearBottom = scrollable > 40 && remaining <= 60;
+  /* Up arrow appears once the page has been scrolled; it takes over from the
+     down arrow after a jump to the end. Scrolling back up hides it again. */
+  backToTop.hidden = window.scrollY < 300;
   chatToBottom.hidden = currentPage !== "tutor" || nearBottom || jumpedToBottom;
 }
-window.addEventListener("scroll", updateScrollButtons, { passive: true });
+window.addEventListener("scroll", () => {
+  if (window.scrollY < 200) jumpedToBottom = false;
+  updateScrollButtons();
+}, { passive: true });
 window.addEventListener("resize", updateScrollButtons, { passive: true });
 backToTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 chatToBottom.addEventListener("click", () => {
@@ -1872,9 +1892,6 @@ chatToBottom.addEventListener("click", () => {
   chatToBottom.hidden = true;
   tutorForm.scrollIntoView({ behavior: "smooth", block: "end" });
 });
-window.addEventListener("scroll", () => {
-  if (window.scrollY < 200) jumpedToBottom = false;
-}, { passive: true });
 
 /* Uploads use XMLHttpRequest so the progress bar shows a real percentage. */
 function uploadWithProgress(route, file, onProgress) {
@@ -1951,6 +1968,42 @@ uploadForm.addEventListener("submit", async event => {
 });
 
 /* ------------------------------------------------------------------ */
+/* AI question generator (topic in, quiz questions out — no file needed) */
+/* ------------------------------------------------------------------ */
+
+byId("generate-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = byId("generate-submit");
+  if (button.disabled) return;
+  const topic = byId("generate-topic").value.trim();
+  const count = byId("generate-count").value;
+  const type = byId("generate-type").value;
+  if (!topic) {
+    status("generate-status", "Type a topic first, for example “Java loops” or “Photosynthesis”.", true);
+    byId("generate-topic").focus();
+    return;
+  }
+  setSubmitBusy(button, true, "Writing questions…");
+  status("generate-status", "Gemini is writing " + count + " " + type + " questions about " + topic + "…");
+  try {
+    const query = new URLSearchParams({ topic, count, type });
+    const result = await api("generate-slides?" + query, post(""));
+    status("generate-status", result.added + " question" + (result.added === 1 ? "" : "s") + " added for " + result.topic + ". Practice them below or on the Practice page.");
+    toast(result.added + " questions generated for " + result.topic + ".");
+    byId("generate-topic").value = "";
+    /* New questions must appear everywhere at once: the bank, topic pickers and practice. */
+    await refreshBank();
+    await refreshMaterials();
+    await refreshFavorites();
+  } catch (error) {
+    status("generate-status", error.message, true);
+    toast(error.message, "error");
+  } finally {
+    setSubmitBusy(button, false);
+  }
+});
+
+/* ------------------------------------------------------------------ */
 /* Practice quiz                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -1975,7 +2028,6 @@ practiceForm.addEventListener("submit", async event => {
     const started = await api("practice", post(new URLSearchParams({ topic, seconds, limit })));
     quiz = { ...started, index: 0, end: Date.now() + started.seconds * 1000 };
     byId("quiz-card").hidden = false;
-    syncPracticeNextStep();
     byId("review-mistakes").hidden = true;
     byId("quit-quiz").hidden = false;
     byId("quit-quiz").textContent = "Quit quiz";
@@ -2137,19 +2189,10 @@ answerForm.addEventListener("submit", async event => {
   }
 });
 
-function syncPracticeNextStep() {
-  const steps = document.querySelectorAll("#practice [data-next-step]");
-  if (steps.length < 2) return;
-  const inProgress = Boolean(quiz);
-  steps[0].hidden = inProgress;
-  steps[1].hidden = !inProgress;
-}
-
 function resetQuiz() {
   clearInterval(timer);
   timer = undefined;
   quiz = null;
-  syncPracticeNextStep();
   answerForm.hidden = true;
   byId("retry-finish").hidden = true;
   byId("next-question").hidden = true;
@@ -2510,8 +2553,7 @@ document.addEventListener("keydown", event => {
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
   if (event.key === "/") {
-    const search = currentPage === "materials" ? byId("bank-search")
-      : currentPage === "mistakes" ? byId("mistake-search") : null;
+    const search = currentPage === "materials" ? byId("generate-topic") : null;
     if (search) {
       event.preventDefault();
       search.focus();

@@ -23,3 +23,18 @@ FILL|Q022|math1|The result of a division of numbers is usually called the _____|
 MCQ|Q023|math1|What is the standard form of a linear equation?|y equals mx plus c|ax squared plus bx plus c equals 0|m equals yc plus x|x equals my plus c|A
 FILL|Q024|math1|Two or more positive integers that have a GCD of 1 are said to be relatively prime or _____|co-prime
 MCQ|Q025|math1|Which of the following is not listed as a common method used to solve systems of linear equations?|Substitution Method|Elimination Method|Matrix Methods|Quadratic Formula|D
+MCQ|Q026|NMIXX|Which entertainment label manages the K-pop girl group NMIXX?|SM Entertainment|JYP Entertainment|YG Entertainment|HYBE|B
+MCQ|Q027|NMIXX|In which year did NMIXX make their official debut?|2020|2021|2022|2023|C
+MCQ|Q028|NMIXX|What is the title of NMIXX's debut single album?|Square Up|Ad Mare|Savage|Armageddon|B
+MCQ|Q029|NMIXX|Which member left NMIXX in December 2022 due to personal reasons?|Jinni|Lily|Haewon|Kyujin|A
+MCQ|Q030|NMIXX|How many members are in NMIXX following the departure of Jinni?|Five|Six|Seven|Eight|B
+MCQ|Q031|NMIXX|What term does NMIXX use to describe their signature musical style that combines multiple genres in one song?|Bubblegum pop|MIXX POP|EDM trap|Retro synth|B
+MCQ|Q032|NMIXX|Which member of NMIXX holds the position of the group's leader?|Bae|Jiwoo|Haewon|Sullyoon|C
+MCQ|Q033|NMIXX|Which NMIXX release featured the dual title tracks "DASH" and "Soñar (Breaker)"?|Expérgo|Fe3O4: Break|Ad Mare|Entwurf|B
+MCQ|Q034|NMIXX|Which NMIXX member is known for participating in the survival show before her debut and gained early attention for her vocals?|Lily|Kyujin|Sullyoon|Bae|A
+MCQ|Q035|NMIXX|What is the name of NMIXX's official fandom?|BLINK|MIDZY|NSWER|STAY|C
+MCQ|Q036|nmixx bae|What is the real name of BAE from the K-pop group NMIXX|Bae Jin-sol|Kim Ji-woo|Sul Yoon-ah|Jang Kyu-jin|A
+MCQ|Q037|nmixx bae|In which year did NMIXX, including member BAE, officially debut|2020|2021|2022|2023|C
+MCQ|Q038|nmixx bae|Under which record label does NMIXX operate|YG Entertainment|SM Entertainment|JYP Entertainment|HYBE Labels|C
+MCQ|Q039|nmixx bae|What position does BAE primarily hold within the group NMIXX|Main rapper and leader|Vocalist and dancer|Main producer|Main visual only|B
+MCQ|Q040|nmixx bae|Which of the following is a debut single album by NMIXX|Square Up|Ad Mare|Savage|Armageddon|B
