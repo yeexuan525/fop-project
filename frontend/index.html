@@ -131,11 +131,12 @@
           <article class="card metric"><span>Completed quizzes</span><strong id="metric-attempts">0</strong></article>
           <article class="card metric"><span>Marks earned</span><strong id="metric-accuracy">—</strong></article>
           <article class="card metric"><span>Topics practiced</span><strong id="metric-topics">0</strong></article>
+          <article class="card metric streak-metric"><span>Learning streak</span><strong><span id="metric-streak">0</span> <small>days</small></strong><p id="streak-hint" class="muted small">Finish a quiz to start your streak.</p></article>
         </div>
         <div class="dashboard-grid">
           <article class="card">
             <h2>Knowledge heatmap</h2>
-            <p class="muted">Your share of available marks across attempts in each topic.</p>
+            <p class="muted">Your share of available marks across attempts in each topic. Select a topic to jump to its revision actions.</p>
             <div id="heatmap" class="heatmap"></div>
             <div class="legend"><span class="low">Below 60%</span><span class="medium">60–79%</span><span class="high">80% and above</span></div>
           </article>
@@ -148,6 +149,7 @@
           <div class="achievement-summary">
             <div><span class="eyebrow">STUDY POINTS</span><strong><span id="achievement-points">0</span> XP</strong><p id="reward-status" class="muted small">Earn achievements to unlock profile themes.</p></div>
             <div class="reward-picker"><label for="reward-theme">Profile theme</label><select id="reward-theme"><option value="default">Default · 0 XP</option></select><button class="button ghost" id="apply-reward-theme" type="button">Apply theme</button></div>
+            <div class="reward-picker"><label for="avatar-frame">Avatar frame</label><select id="avatar-frame"><option value="default">Classic · 0 XP</option></select><button class="button ghost" id="apply-avatar-frame" type="button">Apply frame</button></div>
           </div>
           <h2>Achievements &amp; rewards</h2>
           <div id="achievements" class="achievements"></div>
@@ -220,54 +222,42 @@
             <p id="upload-status" class="status" role="status" aria-live="polite"></p>
           </form>
         </article>
-<<<<<<< HEAD
-        <article class="card">
-          <h2>Generate a quiz from study material</h2>
-          <p class="muted">AI creates questions from your material. Gemini can read PDF and image files; with ILMU, paste their extracted text below.</p>
-          <form id="generate-form">
-            <div class="form-grid">
-              <label>Topic <input name="topic" maxlength="100" placeholder="e.g. Java inheritance" required></label>
-              <label>Number of questions <input name="count" type="number" min="1" max="20" value="5" required></label>
+        <article class="card generate-card">
+          <div class="card-head"><div><h2>Generate a quiz from material</h2><p class="muted">Create practice questions from an uploaded PDF, Word or PowerPoint file, or paste your notes.</p></div><span class="gen-badge" aria-hidden="true">✦ AI</span></div>
+          <form id="generate-form" novalidate>
+            <div class="generate-grid">
+              <label class="grow">Topic <input name="topic" maxlength="100" placeholder="e.g. Photosynthesis, Java loops" list="topic-suggestions" required></label>
+              <label>Questions
+                <select name="count"><option value="5" selected>5 questions</option><option value="10">10 questions</option><option value="15">15 questions</option><option value="20">20 questions</option></select>
+              </label>
+              <label>Type
+                <select name="type"><option value="mixed" selected>Mixed (MCQ + fill-in)</option><option value="mcq">Multiple choice only</option><option value="fill">Fill-in-the-blank only</option></select>
+              </label>
             </div>
-            <label>Question type
-              <select name="type">
-                <option value="mixed">Mixed</option>
-                <option value="mcq">Multiple choice</option>
-                <option value="fill">Fill in the blank</option>
-              </select>
-            </label>
             <label>Learning material file
               <input name="material" type="file" accept=".docx,.pptx,.txt,.pdf,.png,.jpg,.jpeg,.webp">
             </label>
             <label>Or paste notes or extracted PDF/image text
               <textarea name="notes" rows="5" maxlength="150000" placeholder="Paste notes or text extracted from a PDF or image"></textarea>
             </label>
-            <button class="primary" id="generate-submit">Generate questions</button>
-=======
-        <article class="card generate-card">
-          <div class="card-head"><div><h2>Generate quiz with AI</h2><p class="muted">Type any topic — no file needed — and Gemini writes practice questions for it.</p></div><span class="gen-badge" aria-hidden="true">✦ AI</span></div>
-          <form id="generate-form" novalidate>
+            <button class="primary" id="generate-submit"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Generate questions</span></button>
+            <p id="generate-status" class="status" role="status" aria-live="polite"></p>
+          </form>
+        </article>
+        <article class="card generate-card topic-generator-card">
+          <div class="card-head"><div><h2>Generate a quiz from a topic</h2><p class="muted">Ask the AI to create practice questions from a subject you want to study. No file is needed.</p></div><span class="gen-badge" aria-hidden="true">✦ AI</span></div>
+          <form id="topic-generate-form" novalidate>
             <div class="generate-grid">
               <label class="grow">Topic <input id="generate-topic" maxlength="100" placeholder="e.g. Photosynthesis, Java loops, World War 2" list="topic-suggestions" required></label>
               <label>Questions
-                <select id="generate-count">
-                  <option value="5">5 questions</option>
-                  <option value="10" selected>10 questions</option>
-                  <option value="15">15 questions</option>
-                  <option value="20">20 questions</option>
-                </select>
+                <select id="generate-count"><option value="5">5 questions</option><option value="10" selected>10 questions</option><option value="15">15 questions</option><option value="20">20 questions</option></select>
               </label>
               <label>Type
-                <select id="generate-type">
-                  <option value="mixed" selected>Mixed (MCQ + fill-in)</option>
-                  <option value="mcq">Multiple choice only</option>
-                  <option value="fill">Fill-in-the-blank only</option>
-                </select>
+                <select id="generate-type"><option value="mixed" selected>Mixed (MCQ + fill-in)</option><option value="mcq">Multiple choice only</option><option value="fill">Fill-in-the-blank only</option></select>
               </label>
             </div>
-            <button class="primary" id="generate-submit"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Generate questions</span></button>
->>>>>>> minqi-dev
-            <p id="generate-status" class="status" role="status" aria-live="polite"></p>
+            <button class="primary" id="topic-generate-submit"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Generate questions</span></button>
+            <p id="topic-generate-status" class="status" role="status" aria-live="polite"></p>
           </form>
         </article>
         <article class="card material-library-card">
@@ -428,6 +418,12 @@
             <div id="chat-transcript" class="chat-transcript" aria-live="polite"></div>
             <div id="tutor-answer" class="tutor-answer" hidden></div>
             <form id="tutor-form" class="tutor-composer" novalidate>
+              <div class="tutor-quick-prompts" id="tutor-quick-prompts" aria-label="Quick questions">
+                <span class="muted small">Quick ask</span>
+                <button type="button" class="chip" data-suggest="Explain the last concept more simply, using short sentences.">Simplify this</button>
+                <button type="button" class="chip" data-suggest="Give me a small Java example for the last concept and explain each important line.">Show a Java example</button>
+                <button type="button" class="chip" data-suggest="Give me one short practice question about the last concept. Do not reveal the answer until I try.">Quiz me</button>
+              </div>
               <label class="tutor-composer-label">Your message<textarea name="prompt" rows="3" maxlength="3000" required aria-describedby="tutor-input-help" placeholder="Ask a follow-up question…"></textarea></label>
               <span id="tutor-input-help" class="visually-hidden">Up to 3,000 characters. Questions are sent to the AI tutor.</span>
               <button class="primary">Ask tutor</button>
