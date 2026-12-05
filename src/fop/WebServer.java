@@ -4,7 +4,12 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLEncoder;
 import java.net.URLDecoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +22,9 @@ import java.util.Base64;
 import java.util.Locale;
 import java.util.List;
 import java.util.UUID;
+import java.time.Duration;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static fop.AIHelper.quote;
 
@@ -27,6 +35,7 @@ public class WebServer {
     private static final AIHelper AI = new AIHelper();
     private static final ScheduleManager SCHEDULE = new ScheduleManager();
     private static final AvatarStore AVATARS = new AvatarStore();
+    private static final HttpClient YOUTUBE_HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     private static final long SESSION_LIFETIME = 8 * 60 * 60 * 1000L;
     /** Longest practice timer offered in the UI: 1 hour. */
     private static final int MAX_SECONDS = 3600;
@@ -413,6 +422,131 @@ public class WebServer {
             first = false;
         }
         return json.append("]}").toString();
+    }
+
+    /** Searches the official YouTube Data API without exposing the API key to the browser. */
+    private static void searchYouTube(HttpExchange exchange, String query) throws IOException {
+        String topic = getParam(query, "topic").strip();
+        if (topic.isEmpty() || topic.length() > 160 || topic.matches("(?s).*\\p{Cntrl}.*")) {
+            error(exchange, 400, "Choose a topic to search for videos.");
+            return;
+        }
+        String apiKey = youtubeApiKey();
+        if (apiKey == null || apiKey.isBlank()) {
+            System.err.println("YOUTUBE_API_KEY is not set; topic video recommendations are unavailable.");
+            error(exchange, 503, "Video search is not set up yet.");
+            return;
+        }
+        String requestUrl = "https://youtube.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=3&q="
+                + URLEncoder.encode(topic, StandardCharsets.UTF_8) + "&key=" + URLEncoder.encode(apiKey.strip(), StandardCharsets.UTF_8);
+        HttpRequest request = HttpRequest.newBuilder(URI.create(requestUrl)).timeout(Duration.ofSeconds(15))
+                .header("Accept", "application/json").GET().build();
+        HttpResponse<String> response;
+        try {
+            response = YOUTUBE_HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            error(exchange, 502, "The YouTube search was interrupted. Try again.");
+            return;
+        } catch (IllegalArgumentException e) {
+            error(exchange, 502, "Could not create a YouTube search request.");
+            return;
+        }
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            error(exchange, 502, "YouTube could not return videos right now. Try refreshing in a moment.");
+            return;
+        }
+        String body = response.body();
+        int itemsKey = body.indexOf("\"items\"");
+        int arrayStart = itemsKey < 0 ? -1 : body.indexOf('[', itemsKey);
+        StringBuilder output = new StringBuilder("{\"videos\":[");
+        int resultCount = 0;
+        if (arrayStart >= 0) {
+            int cursor = arrayStart + 1;
+            while (cursor < body.length() && resultCount < 3) {
+                while (cursor < body.length() && (Character.isWhitespace(body.charAt(cursor)) || body.charAt(cursor) == ',')) cursor++;
+                if (cursor >= body.length() || body.charAt(cursor) == ']') break;
+                if (body.charAt(cursor) != '{') break;
+                int end = jsonObjectEnd(body, cursor);
+                if (end < 0) break;
+                String item = body.substring(cursor, end + 1);
+                String videoId = firstJsonString(item, "videoId");
+                String title = firstJsonString(item, "title");
+                String channel = firstJsonString(item, "channelTitle");
+                int thumbnailsAt = item.indexOf("\"thumbnails\"");
+                String image = thumbnailsAt < 0 ? "" : firstJsonString(item.substring(thumbnailsAt), "url");
+                if (videoId.matches("[A-Za-z0-9_-]{6,}")) {
+                    if (resultCount++ > 0) output.append(',');
+                    output.append("{\"id\":").append(quote(videoId))
+                            .append(",\"title\":").append(quote(title))
+                            .append(",\"channel\":").append(quote(channel))
+                            .append(",\"thumbnail\":").append(quote(image))
+                            .append(",\"url\":").append(quote("https://www.youtube.com/watch?v=" + videoId)).append('}');
+                }
+                cursor = end + 1;
+            }
+        }
+        json(exchange, output.append("]}").toString());
+    }
+
+    private static String youtubeApiKey() throws IOException {
+        String key = System.getenv("YOUTUBE_API_KEY");
+        if (key != null && !key.isBlank()) return key.strip();
+        Path config = Path.of("config.txt");
+        if (!Files.exists(config)) return "";
+        for (String line : Files.readAllLines(config, StandardCharsets.UTF_8)) {
+            if (line.startsWith("YOUTUBE_API_KEY=")) return line.substring("YOUTUBE_API_KEY=".length()).strip();
+        }
+        return "";
+    }
+
+    private static int jsonObjectEnd(String text, int start) {
+        int depth = 0;
+        boolean quoted = false;
+        boolean escaped = false;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (quoted) {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') quoted = false;
+            } else if (c == '"') quoted = true;
+            else if (c == '{') depth++;
+            else if (c == '}' && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    private static String firstJsonString(String json, String field) {
+        Pattern pattern = Pattern.compile("\\\"" + Pattern.quote(field)
+                + "\\\"\\s*:\\s*\\\"((?:\\\\.|[^\\\"\\\\])*)\\\"");
+        Matcher matcher = pattern.matcher(json);
+        return matcher.find() ? decodeJsonString(matcher.group(1)) : "";
+    }
+
+    private static String decodeJsonString(String value) {
+        StringBuilder decoded = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c != '\\' || i + 1 >= value.length()) { decoded.append(c); continue; }
+            char escaped = value.charAt(++i);
+            switch (escaped) {
+                case '"', '\\', '/' -> decoded.append(escaped);
+                case 'b' -> decoded.append('\b');
+                case 'f' -> decoded.append('\f');
+                case 'n' -> decoded.append('\n');
+                case 'r' -> decoded.append('\r');
+                case 't' -> decoded.append('\t');
+                case 'u' -> {
+                    if (i + 4 < value.length()) {
+                        try { decoded.append((char) Integer.parseInt(value.substring(i + 1, i + 5), 16)); i += 4; }
+                        catch (NumberFormatException ignored) { decoded.append('�'); }
+                    }
+                }
+                default -> decoded.append(escaped);
+            }
+        }
+        return decoded.toString();
     }
 
     /** Maps every known topic to the folder that holds it, so the folder-first
@@ -904,7 +1038,7 @@ public class WebServer {
         String route = exchange.getRequestURI().getPath().substring(5);
         String method = exchange.getRequestMethod();
         boolean get = switch (route) {
-            case "me", "questions", "progress", "report", "favorites", "materials", "topic-folders", "ai-history", "schedule" -> true;
+            case "me", "questions", "progress", "report", "favorites", "materials", "topic-folders", "ai-history", "schedule", "youtube-search" -> true;
             default -> false;
         };
         if (!method.equals(get ? "GET" : "POST")) {
@@ -969,6 +1103,7 @@ public class WebServer {
                     json(exchange, materialsJson(session.user.getUserId()));
                 }
                 case "topic-folders" -> json(exchange, topicFoldersJson(session.user.getUserId()));
+                case "youtube-search" -> searchYouTube(exchange, query);
                 case "material-upload" -> uploadMaterial(exchange, session, query);
                 case "ai-history" -> json(exchange, chatHistoryJson(session.user.getUserId()));
                 case "ai-chat-delete" -> deleteChat(exchange, session, query);

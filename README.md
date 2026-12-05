@@ -23,6 +23,8 @@ AIHelper supports ILMU and Gemini. Copy `config.example.txt` to the ignored `con
 
 For password reset emails, add `SMTP_USER` and `SMTP_APP_PASSWORD` to the same ignored `config.txt`. Use a Gmail account with two-step verification and its Google App Password; the app sends a short-lived reset code from that account. Google notes that App Passwords require 2-Step Verification and may be unavailable for some accounts. See [Google's App Password instructions](https://support.google.com/accounts/answer/185833). Never commit `config.txt` or share the App Password.
 
+The Materials page can show three topic-related YouTube videos with thumbnails. Enable this by setting `YOUTUBE_API_KEY` in the ignored `config.txt` (or in the Java server environment); the server keeps the key private and calls the official YouTube Data API.
+
 Upload a PDF, DOCX, PPTX, TXT, PNG, JPG, or WebP file of up to 10 MB to your material library. Java extracts document body and slide text from DOCX and PPTX files. Text-based materials work with either provider. Gemini can also receive PDF and image attachments directly; ILMU uses pasted/extracted text for those formats. Legacy .doc/.ppt files should be saved as DOCX/PPTX or exported to PDF.
 
 The app retains the generated questions in the shared question bank. Uploaded files are processed during generation. New accounts store salted password hashes. Existing accounts keep their original login behavior.

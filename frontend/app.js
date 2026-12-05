@@ -26,6 +26,7 @@ let timer;
 let busy = false;
 let explainPrompt = "";
 let bankQuestions = [];
+let allBankQuestions = [];
 let favoriteIds = [];
 let topicColors = {};
 let bankTopic = "";
@@ -35,6 +36,7 @@ let mistakeSort = "newest";
 let favoriteSort = "newest";
 let selectedFile = null;
 let materialData = { items: [], folders: [] };
+let materialsLoaded = false;
 let topicFolders = [];
 let availableTopics = [];
 let tutorRequest = 0;
@@ -131,6 +133,10 @@ function action(text, handler, className = "button ghost") {
   button.type = "button";
   button.addEventListener("click", handler);
   return button;
+}
+
+function setTrashIcon(button) {
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>';
 }
 
 function styleTopicPill(node, topic) {
@@ -717,7 +723,10 @@ function bankCard(item) {
 }
 
 async function refreshBank(preferred = "") {
-  bankQuestions = await api("questions");
+  allBankQuestions = await api("questions");
+  bankQuestions = materialsLoaded
+    ? allBankQuestions.filter(item => topicIsInMaterials(item.topic))
+    : allBankQuestions;
   const topics = new Map();
   for (const item of bankQuestions) topics.set(item.topic.toLowerCase(), item.topic);
   const topicNames = [...topics.values()].sort((a, b) => a.localeCompare(b));
@@ -840,11 +849,14 @@ byId("topic-color-value").addEventListener("change", () => {
 async function refreshMaterials() {
   const result = await api("materials");
   materialData = result;
+  materialsLoaded = true;
   try {
     const folders = await api("topic-folders");
     topicFolders = Array.isArray(folders.folders) ? folders.folders : [];
   } catch { topicFolders = []; }
   renderMaterials(result);
+  await refreshBank();
+  if (progress) await refreshProgress();
   /* The progress pages render in parallel with this call, so they may have
      grouped their cards before the topic-to-folder map arrived. Re-group them
      now that the map is known. */
@@ -876,6 +888,12 @@ async function refreshMaterials() {
    inside it, so a large library never turns into one flat wall of entries. */
 
 const OTHERS_FOLDER = "Others";
+
+function topicIsInMaterials(topic) {
+  if (!materialsLoaded) return true;
+  const key = String(topic || "").trim().toLowerCase();
+  return Boolean(key) && (materialData.items || []).some(item => String(item.topic || "").trim().toLowerCase() === key);
+}
 
 /* Map every known topic to the folder that holds it. Materials are the source
    of truth; anything not attached to a material sits in the shared Others
@@ -924,14 +942,17 @@ function groupByFolder(entries) {
   const groups = new Map();
   for (const entry of entries) {
     const topic = String(entry.topic || "").trim();
-    const folder = map.get(topic.toLowerCase()) || OTHERS_FOLDER;
-    if (!groups.has(folder)) groups.set(folder, []);
-    groups.get(folder).push(entry);
+    const rawFolder = map.get(topic.toLowerCase()) || OTHERS_FOLDER;
+    const canonicalFolder = allFolderNames().find(name => name.toLowerCase() === rawFolder.toLowerCase())
+      || (rawFolder.toLowerCase() === OTHERS_FOLDER.toLowerCase() ? OTHERS_FOLDER : rawFolder);
+    const key = canonicalFolder.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { folder: canonicalFolder, items: [] });
+    groups.get(key).items.push(entry);
   }
   const order = allFolderNames();
-  const known = order.filter(name => groups.has(name));
-  const extra = [...groups.keys()].filter(name => !order.some(existing => existing.toLowerCase() === name.toLowerCase()));
-  return [...known, ...extra].map(folder => ({ folder, items: groups.get(folder) }));
+  const ordered = order.map(name => groups.get(name.toLowerCase())).filter(Boolean);
+  const knownKeys = new Set(ordered.map(group => group.folder.toLowerCase()));
+  return [...ordered, ...[...groups.values()].filter(group => !knownKeys.has(group.folder.toLowerCase()))];
 }
 
 /* A collapsible "folder > topic" picker shared by the sorted sections.
@@ -1128,45 +1149,24 @@ function showScheduleForm() {
 function syncScheduleReminder() {
   const custom = byId("schedule-form").elements.reminder.value === "custom";
   byId("schedule-custom-reminder-wrap").hidden = !custom;
-  byId("schedule-custom-reminder-hours").required = custom;
-  byId("schedule-custom-reminder-minutes").required = custom;
-  if (!custom) {
-    byId("schedule-custom-reminder-hours").value = "0";
-    byId("schedule-custom-reminder-minutes").value = "0";
-  }
+  byId("schedule-custom-alarm-time").required = custom;
+  if (!custom) byId("schedule-custom-alarm-time").value = "09:00";
 }
 
-for (const [id, max, width] of [["schedule-hour", 23, 2], ["schedule-minute", 59, 2]]) {
-  const select = byId(id);
-  for (let value = 0; value <= max; value++) {
-    const option = element("option", String(value).padStart(width, "0"));
-    option.value = String(value).padStart(width, "0");
-    select.append(option);
-  }
+function setCustomAlarmFromOffset(eventTime, reminderMinutes) {
+  const [eventHour, eventMinute] = String(eventTime || "09:00").split(":").map(Number);
+  const alarmClock = ((eventHour * 60 + eventMinute - Number(reminderMinutes || 0)) % 1440 + 1440) % 1440;
+  byId("schedule-custom-alarm-time").value = String(Math.floor(alarmClock / 60)).padStart(2, "0")
+    + ":" + String(alarmClock % 60).padStart(2, "0");
 }
 
-function setScheduleTime(value) {
-  const [hour = "09", minute = "00"] = String(value || "09:00").split(":");
-  byId("schedule-hour").value = hour.padStart(2, "0");
-  byId("schedule-minute").value = minute.padStart(2, "0");
-  syncScheduleTime();
-}
-
-function syncScheduleTime() {
-  byId("schedule-form").elements.time.value = byId("schedule-hour").value + ":" + byId("schedule-minute").value;
-}
-
-byId("schedule-hour").addEventListener("change", syncScheduleTime);
-byId("schedule-minute").addEventListener("change", syncScheduleTime);
-
-for (const [id, max] of [["schedule-custom-reminder-hours", 168], ["schedule-custom-reminder-minutes", 59]]) {
-  const select = byId(id);
-  const width = id.endsWith("hours") ? 3 : 2;
-  for (let value = 0; value <= max; value++) {
-    const option = element("option", String(value).padStart(width, "0"));
-    option.value = String(value);
-    select.append(option);
-  }
+function customAlarmOffset(eventTime) {
+  const [eventHour, eventMinute] = String(eventTime || "09:00").split(":").map(Number);
+  const [alarmHour, alarmMinute] = String(byId("schedule-custom-alarm-time").value || "09:00").split(":").map(Number);
+  if (!Number.isInteger(alarmHour) || !Number.isInteger(alarmMinute)) return NaN;
+  const alarmMinuteOfDay = alarmHour * 60 + alarmMinute;
+  const eventMinuteOfDay = eventHour * 60 + eventMinute;
+  return (eventMinuteOfDay - alarmMinuteOfDay + 1440) % 1440;
 }
 
 function changeCalendarMonthYear() {
@@ -1187,14 +1187,13 @@ function editScheduleEvent(item) {
   form.elements.title.value = item.title;
   form.elements.notes.value = item.notes;
   form.elements.date.value = item.date;
-  setScheduleTime(item.time);
+  form.elements.time.value = item.time;
   const eventType = String(item.type || "").trim();
   form.elements.type.value = eventType;
   const reminder = Number(item.reminderMinutes);
   const presets = [0, 15, 60, 1440];
   form.elements.reminder.value = presets.includes(reminder) ? String(reminder) : "custom";
-  byId("schedule-custom-reminder-hours").value = String(Math.floor(reminder / 60));
-  byId("schedule-custom-reminder-minutes").value = String(reminder % 60);
+  setCustomAlarmFromOffset(item.time, reminder);
   syncScheduleReminder();
   byId("schedule-form-title").textContent = "Edit";
   byId("schedule-save").textContent = "Save changes";
@@ -1208,7 +1207,7 @@ function resetScheduleForm() {
   const form = byId("schedule-form");
   form.reset();
   form.elements.date.value = selectedCalendarDate;
-  setScheduleTime("09:00");
+  form.elements.time.value = "09:00";
   byId("schedule-type-options").hidden = true;
   byId("schedule-type-toggle").setAttribute("aria-expanded", "false");
   byId("schedule-form-title").textContent = "Add";
@@ -1281,18 +1280,16 @@ byId("calendar-day-dialog").addEventListener("click", event => {
 byId("schedule-form").addEventListener("submit", async event => {
   event.preventDefault();
   const form = event.currentTarget;
-  syncScheduleTime();
   const wasEditing = Boolean(editingEventId);
   const rawType = form.elements.type.value.trim();
   const standardTypes = ["study", "work", "exercise", "exam"];
   const type = standardTypes.find(value => value === rawType.toLowerCase()) || rawType;
   const reminderOption = form.elements.reminder.value;
-  const customReminder = Number(byId("schedule-custom-reminder-hours").value) * 60
-    + Number(byId("schedule-custom-reminder-minutes").value);
+  const customReminder = customAlarmOffset(form.elements.time.value);
   const reminder = reminderOption === "custom" ? customReminder : Number(reminderOption);
-  if (reminderOption === "custom" && (!Number.isInteger(reminder) || reminder < 1 || reminder > 10080)) {
-    byId("schedule-custom-reminder-hours").focus();
-    status("schedule-status", "Choose an alarm from 1 minute to 7 days before the event.", true);
+  if (reminderOption === "custom" && (!Number.isInteger(reminder) || reminder < 0 || reminder > 1439)) {
+    byId("schedule-custom-alarm-time").focus();
+    status("schedule-status", "Choose a valid alarm time.", true);
     return;
   }
   const values = new URLSearchParams({ title: form.elements.title.value.trim(), notes: form.elements.notes.value.trim(),
@@ -1488,7 +1485,7 @@ function renderMaterials(data) {
     rename.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); });
     rename.title = "Rename folder"; rename.setAttribute("aria-label", "Rename " + name + " folder");
     rename.hidden = name.toLowerCase() === "others";
-    const removeFolder = action("🗑", () => {
+    const removeFolder = action("", () => {
       const count = items.filter(item => item.folder === name).length;
       const message = count ? "Move to Others?" : "Delete folder?";
       colorLabel.hidden = true;
@@ -1499,6 +1496,7 @@ function renderMaterials(data) {
         toast(count ? "Folder deleted. Its materials are in Others." : "Folder deleted.");
       }, () => { colorLabel.hidden = false; rename.hidden = name.toLowerCase() === "others"; }, removeFolder);
     }, "folder-icon-button folder-remove");
+    setTrashIcon(removeFolder);
     removeFolder.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); });
     removeFolder.title = "Delete folder"; removeFolder.setAttribute("aria-label", "Delete " + name + " folder");
     removeFolder.hidden = name.toLowerCase() === "others";
@@ -1538,12 +1536,13 @@ function renderMaterials(data) {
         const edit = action("✎", () => startTopicRename(row, item.topic, topicColor), "folder-icon-button folder-topic-rename");
         edit.title = "Rename topic"; edit.setAttribute("aria-label", "Rename the " + item.topic + " topic");
         actions.append(palette, edit);
-        const remove = action("🗑", () => showInlineDelete(card, "Delete this file and its quiz questions?", async () => {
+        const remove = action("", () => showInlineDelete(card, "Delete this file and its quiz questions?", async () => {
           await api("material-delete?" + new URLSearchParams({ id: item.id }), post());
           await Promise.all([refreshMaterials(), refreshBank(), refreshProgress()]);
           await refreshFavorites();
           toast("Material and its questions deleted.");
         }), "folder-icon-button folder-remove");
+        setTrashIcon(remove);
         remove.title = "Delete material"; remove.setAttribute("aria-label", "Delete " + item.title);
         actions.append(remove);
         row.append(label, ...(item.questions > 0 ? [questionCount] : []), actions);
@@ -1552,11 +1551,12 @@ function renderMaterials(data) {
       card.append(element("strong", item.title));
       if (!item.topic && item.questions > 0) card.append(element("span", item.questions + " questions", "material-question-count"));
       if (!item.topic) {
-        const remove = action("🗑", () => showInlineDelete(card, "Delete this file and its quiz questions?", async () => {
+        const remove = action("", () => showInlineDelete(card, "Delete this file and its quiz questions?", async () => {
           await api("material-delete?" + new URLSearchParams({ id: item.id }), post());
           await Promise.all([refreshMaterials(), refreshBank(), refreshProgress()]); await refreshFavorites();
           toast("Material and its questions deleted.");
         }), "button ghost small-button icon-button");
+        setTrashIcon(remove);
         remove.title = "Delete material"; remove.setAttribute("aria-label", "Delete " + item.title); card.append(remove);
       }
       card.addEventListener("dragstart", event => {
@@ -1606,8 +1606,95 @@ function fillMaterialQuizFolderChoices(items, folderData) {
       ? choices.find(name => name.toLowerCase() === previous.toLowerCase())
       : choices.find(name => name.toLowerCase() === "others") || choices[0] || "";
   }
+  fillYouTubeFolderChoices(items, folderData);
   updateMaterialQuizTopics(items);
 }
+
+function fillYouTubeFolderChoices(items, folderData) {
+  const folders = (folderData || []).map(folderNameOf).filter(name => name && items.some(item =>
+    String(item.folder || "").toLowerCase() === name.toLowerCase() && String(item.topic || "").trim()));
+  const select = byId("youtube-folder");
+  const previous = select.value;
+  select.replaceChildren();
+  const placeholder = element("option", folders.length ? "Choose a folder" : "No saved topics");
+  placeholder.value = "";
+  select.append(placeholder);
+  for (const name of folders) { const option = element("option", name); option.value = name; select.append(option); }
+  select.value = folders.find(name => name.toLowerCase() === previous.toLowerCase()) || "";
+  select.disabled = folders.length === 0;
+  updateYouTubeTopics(items);
+}
+
+function updateYouTubeTopics(items = materialData.items || []) {
+  const folder = byId("youtube-folder").value.toLowerCase();
+  const select = byId("youtube-topic");
+  const previous = select.value;
+  const topics = [...new Set(items.filter(item => String(item.folder || "").toLowerCase() === folder)
+    .map(item => String(item.topic || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  select.replaceChildren();
+  const placeholder = element("option", topics.length ? "Choose a topic" : "No topics in this folder");
+  placeholder.value = "";
+  select.append(placeholder);
+  for (const topic of topics) { const option = element("option", topic); option.value = topic; select.append(option); }
+  select.value = topics.find(topic => topic.toLowerCase() === previous.toLowerCase()) || "";
+  select.disabled = !topics.length;
+  byId("youtube-topic-wrap").hidden = !folder;
+  byId("youtube-refresh").disabled = !select.value;
+  byId("youtube-results").replaceChildren();
+  status("youtube-status");
+}
+
+async function searchYouTubeVideos() {
+  const topic = byId("youtube-topic").value;
+  if (!topic) return;
+  const button = byId("youtube-refresh");
+  button.disabled = true;
+  byId("youtube-results").replaceChildren();
+  status("youtube-status", "Searching…");
+  try {
+    const result = await api("youtube-search?" + new URLSearchParams({ topic }));
+    const videos = Array.isArray(result.videos) ? result.videos.slice(0, 3) : [];
+    const host = byId("youtube-results");
+    for (const video of videos) {
+      const link = element("a", "", "youtube-video");
+      link.href = video.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.setAttribute("aria-label", "Open " + video.title + " on YouTube");
+      const thumbnail = element("span", "", "youtube-thumbnail");
+      const image = element("img");
+      image.src = video.thumbnail;
+      image.alt = "";
+      image.loading = "lazy";
+      const play = element("span", "▶", "youtube-play");
+      thumbnail.append(image, play);
+      const caption = element("span", "", "youtube-caption");
+      caption.append(element("strong", video.title), element("small", video.channel));
+      link.append(thumbnail, caption);
+      host.append(link);
+    }
+    status("youtube-status", videos.length ? "" : "No videos found for this topic.");
+  } catch (error) {
+    status("youtube-status", error.message, true);
+    const search = element("a", "Open YouTube search", "youtube-fallback-link");
+    search.href = "https://www.youtube.com/results?search_query=" + encodeURIComponent(topic);
+    search.target = "_blank";
+    search.rel = "noopener noreferrer";
+    byId("youtube-status").append(" ", search);
+  } finally {
+    button.disabled = !byId("youtube-topic").value;
+  }
+}
+
+byId("youtube-folder").addEventListener("change", () => {
+  byId("youtube-topic").value = "";
+  updateYouTubeTopics();
+});
+byId("youtube-topic").addEventListener("change", () => {
+  byId("youtube-refresh").disabled = !byId("youtube-topic").value;
+  if (byId("youtube-topic").value) searchYouTubeVideos();
+});
+byId("youtube-refresh").addEventListener("click", searchYouTubeVideos);
 
 function updateMaterialQuizTopics(items = materialData.items || []) {
   const folder = byId("material-quiz-folder").value;
@@ -1718,7 +1805,10 @@ async function refreshFavorites() {
   const list = byId("favorite-list");
   list.replaceChildren();
   const saved = bankQuestions.filter(item => isFavorite(item.id));
-  let visible = saved;
+  const activeTopic = [...favoriteFolderTopic.values()][0] || "";
+  let visible = activeTopic
+    ? saved.filter(item => String(item.topic || "").toLowerCase() === activeTopic.toLowerCase())
+    : [];
   if (favoriteSort === "mcq" || favoriteSort === "fill") {
     visible.sort((a, b) => (Number(Array.isArray(b.options)) - Number(Array.isArray(a.options)))
       * (favoriteSort === "mcq" ? 1 : -1));
@@ -1727,33 +1817,15 @@ async function refreshFavorites() {
   /* Folder -> topic browser, the same shape as every other topic page. */
   renderFavoriteTopicBrowser(saved);
 
-  /* Folder first, then topic, so a long favourites list stays navigable. */
-  if (visible.length) {
-    const previousOpen = new Map([...list.querySelectorAll("details[data-folder]")].map(node => [node.dataset.folder, node.open]));
-    const groups = groupByFolder(visible.map(item => ({ topic: String(item.topic || "").trim(), item })));
-    for (const group of groups) {
-      const node = element("details", "", "folder-tree-node favorite-folder");
-      node.dataset.folder = group.folder;
-      node.open = previousOpen.has(group.folder) ? previousOpen.get(group.folder) : false;
-      const summary = element("summary", "", "folder-tree-summary");
-      summary.append(element("span", group.folder, "folder-tree-name"));
-      summary.append(element("span", group.items.length + (group.items.length === 1 ? " question" : " questions"), "folder-tree-count"));
-      node.append(summary);
-      const inner = element("div", "", "folder-tree-topics favorite-folder-body");
-      /* Cards below; topic picking happens in the browser above the list. */
-      const activeTopic = favoriteFolderTopic.get(group.folder) || "";
-      for (const entry of group.items) {
-        if (activeTopic && String(entry.topic || "").toLowerCase() !== activeTopic.toLowerCase()) continue;
-        inner.append(bankCard(entry.item));
-      }
-      node.append(inner);
-      list.append(node);
-    }
-  }
+  if (activeTopic) list.append(element("h3", activeTopic, "selected-topic-heading"));
+  if (visible.length) for (const item of visible) list.append(bankCard(item));
+  else list.append(element("p", saved.length
+    ? "Choose a folder, then a topic to see its saved questions."
+    : "Star a question while practicing to save it here.", "muted filter-empty"));
   const count = visible.length;
   status("favorites-status", count
     ? count + " saved question" + (count === 1 ? "" : "s")
-    : "No favorites yet. Save one while reviewing or practicing.");
+    : saved.length ? "Choose a topic to see saved questions." : "No favorites yet.");
   byId("practice-favorites").disabled = !favoriteIds.length || Boolean(quiz);
   const favoriteOption = topicSelect.querySelector('option[value="' + FAVORITES_TOPIC + '"]');
   if (favoriteOption) favoriteOption.disabled = !favoriteIds.length;
@@ -1813,10 +1885,6 @@ function renderFavoriteTopicBrowser(saved) {
     summary.append(element("span", topicsInGroup.length + (topicsInGroup.length === 1 ? " topic" : " topics"), "folder-tree-count"));
     details.append(summary);
     const body = element("div", "", "folder-tree-topics");
-    const all = action("All topics", () => setFavoriteTopic(group.folder, ""), "folder-tree-topic folder-topic-chip");
-    all.dataset.topic = "";
-    all.setAttribute("aria-pressed", String(!favoriteFolderTopic.get(group.folder)));
-    body.append(all);
     for (const topic of topicsInGroup) {
       const chip = action(topic, () => setFavoriteTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
       chip.dataset.topic = topic;
@@ -1830,13 +1898,10 @@ function renderFavoriteTopicBrowser(saved) {
   host.append(tree);
 }
 
-function setFavoriteTopic(folder, topic) {
+async function setFavoriteTopic(folder, topic) {
+  favoriteFolderTopic.clear();
   if (topic) favoriteFolderTopic.set(folder, topic);
-  else favoriteFolderTopic.delete(folder);
-  refreshFavorites();
-  /* Keep the folder the student is working in open after the re-render. */
-  const node = byId("favorite-list")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
-  if (node) node.open = true;
+  await refreshFavorites();
   const browserNode = byId("favorite-topic-browser")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
   if (browserNode) browserNode.open = true;
 }
@@ -1976,7 +2041,10 @@ function renderMistakes() {
 
   const list = byId("mistake-list");
   list.replaceChildren();
-  const ordered = [...allMistakes];
+  const activeTopic = [...mistakeFolderTopic.values()][0] || "";
+  const ordered = activeTopic
+    ? allMistakes.filter(item => item.topic.toLowerCase() === activeTopic.toLowerCase())
+    : [];
   if (mistakeSort === "mcq" || mistakeSort === "fill") {
     ordered.sort((a, b) => {
       const aMcq = Array.isArray(bankQuestions.find(question => question.prompt === a.mistake.prompt)?.options);
@@ -1985,36 +2053,15 @@ function renderMistakes() {
     });
   }
 
-  /* Folder first, topic second: a long notebook stays short to scan because
-     only the folder you care about is open at a time. */
-  const listHost = byId("mistake-list");
-  const previousOpen = new Map([...listHost.querySelectorAll("details[data-folder]")].map(node => [node.dataset.folder, node.open]));
-  const groups = groupByFolder(ordered);
-  if (!groups.length) {
-    list.append(element("p", allMistakes.length
-      ? "No mistakes for this topic. Nice work."
-      : "Missed questions will appear here after a quiz.", "muted filter-empty"));
+  if (!allMistakes.length || !ordered.length) {
+    list.append(element("p", !allMistakes.length
+      ? "Missed questions will appear here after a quiz."
+      : activeTopic ? "No mistakes for this topic. Nice work." : "Choose a folder, then a topic to review mistakes.", "muted filter-empty"));
     status("mistake-status");
     return;
   }
-  for (const group of groups) {
-    const node = element("details", "", "folder-tree-node mistake-folder");
-    node.dataset.folder = group.folder;
-    node.open = previousOpen.has(group.folder) ? previousOpen.get(group.folder) : false;
-    const summary = element("summary", "", "folder-tree-summary");
-    summary.append(element("span", group.folder, "folder-tree-name"));
-    summary.append(element("span", group.items.length + (group.items.length === 1 ? " mistake" : " mistakes"), "folder-tree-count"));
-    node.append(summary);
-    /* Cards below; topic picking happens in the browser above the list. */
-    const body = element("div", "", "folder-tree-topics mistake-folder-body");
-    const activeTopic = mistakeFolderTopic.get(group.folder) || "";
-    for (const item of group.items) {
-      if (activeTopic && item.topic.toLowerCase() !== activeTopic.toLowerCase()) continue;
-      body.append(mistakeCard(item.mistake, item.topic));
-    }
-    node.append(body);
-    list.append(node);
-  }
+  list.append(element("h3", activeTopic, "selected-topic-heading"));
+  for (const item of ordered) list.append(mistakeCard(item.mistake, item.topic));
   status("mistake-status");
 }
 
@@ -2042,10 +2089,6 @@ function renderMistakeTopicBrowser(entries) {
     summary.append(element("span", topicsInGroup.length + (topicsInGroup.length === 1 ? " topic" : " topics"), "folder-tree-count"));
     details.append(summary);
     const body = element("div", "", "folder-tree-topics");
-    const all = action("All topics", () => setMistakeTopic(group.folder, ""), "folder-tree-topic folder-topic-chip");
-    all.dataset.topic = "";
-    all.setAttribute("aria-pressed", String(!mistakeFolderTopic.get(group.folder)));
-    body.append(all);
     for (const topic of topicsInGroup) {
       const chip = action(topic, () => setMistakeTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
       chip.dataset.topic = topic;
@@ -2060,12 +2103,9 @@ function renderMistakeTopicBrowser(entries) {
 }
 
 function setMistakeTopic(folder, topic) {
+  mistakeFolderTopic.clear();
   if (topic) mistakeFolderTopic.set(folder, topic);
-  else mistakeFolderTopic.delete(folder);
   renderMistakes();
-  /* Keep the folder the student is working in open after the re-render. */
-  const node = byId("mistake-list")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
-  if (node) node.open = true;
   const browserNode = byId("mistake-topic-browser")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
   if (browserNode) browserNode.open = true;
 }
@@ -2103,8 +2143,9 @@ function attemptReviewCard(attempt) {
   }
   details.append(reviewList);
   const controls = element("div", "", "attempt-delete-controls");
-  const remove = action("🗑", () => { remove.hidden = true; approve.hidden = false; cancel.hidden = false; },
+  const remove = action("", () => { remove.hidden = true; approve.hidden = false; cancel.hidden = false; },
     "button ghost icon-button attempt-delete");
+  setTrashIcon(remove);
   remove.setAttribute("aria-label", "Delete this attempt");
   remove.title = "Delete this attempt";
   const approve = action("✓", async () => {
@@ -2170,6 +2211,7 @@ function recordStudyDay() {
 
 function renderStudyStreak() {
   const count = studyStreak();
+  byId("streak-days").textContent = new Set(localProfileList("study-tutor-study-days:" + user.id)).size;
   const messages = [
     "Your next small step starts a bright rhythm.",
     "You’re building a bright rhythm!",
@@ -2193,7 +2235,6 @@ function renderStudyStreak() {
     cell.setAttribute("aria-label", new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(day)
       + (active ? ": study streak active" : ": no study check-in"));
     cell.append(element("span", initials[index], "streak-day-name"));
-    cell.append(element("span", active ? "✓" : "·", "streak-day-mark"));
     host.append(cell);
   });
 }
@@ -2358,7 +2399,12 @@ function refreshAchievementDisplay() {
 }
 
 async function refreshProgress() {
-  progress = await api("progress");
+  const rawProgress = await api("progress");
+  progress = {
+    ...rawProgress,
+    topics: (rawProgress.topics || []).filter(topic => topicIsInMaterials(topic.name)),
+    history: (rawProgress.history || []).filter(attempt => topicIsInMaterials(attempt.topic))
+  };
   byId("metric-attempts").textContent = progress.attemptCount;
   byId("metric-accuracy").textContent = progress.accuracy === null ? "—" : progress.accuracy + "%";
   byId("metric-topics").textContent = progress.topics.length;
@@ -2432,6 +2478,7 @@ function reviewTopicMistakes(topicName) {
   go("mistakes");
   const count = allMistakeEntries().filter(entry => entry.topic.toLowerCase() === topicName.toLowerCase()).length;
   const folder = topicFolderMap().get(topicName.toLowerCase()) || OTHERS_FOLDER;
+  mistakeFolderTopic.clear();
   mistakeFolderTopic.set(folder, topicName);
   renderMistakes();
   if (count) {
@@ -2457,35 +2504,20 @@ function renderHistory() {
 
   const list = byId("history-list");
   list.replaceChildren();
-  const visible = attempts.filter(Boolean);
-  if (!visible.length) {
-    list.append(element("p", "Your completed attempts will appear here.", "muted filter-empty"));
+  const allVisible = attempts.filter(Boolean);
+  const activeTopic = [...historyFolderTopic.values()][0] || "";
+  const visible = activeTopic
+    ? allVisible.filter(entry => String(entry.topic || "").toLowerCase() === activeTopic.toLowerCase())
+    : [];
+  if (!allVisible.length || !visible.length) {
+    list.append(element("p", !allVisible.length ? "Your completed attempts will appear here."
+      : "Choose a folder, then a topic to review attempts.", "muted filter-empty"));
     status("history-status");
     return;
   }
 
-  /* Same folder-first shape as the mistake notebook so both pages read the
-     same way: open a folder, then pick the topic inside it. */
-  const previousOpen = new Map([...list.querySelectorAll("details[data-folder]")].map(node => [node.dataset.folder, node.open]));
-  const groups = groupByFolder(visible.map(attempt => ({ topic: String(attempt.topic || "").trim(), attempt })));
-  for (const group of groups) {
-    const node = element("details", "", "folder-tree-node history-folder");
-    node.dataset.folder = group.folder;
-    node.open = previousOpen.has(group.folder) ? previousOpen.get(group.folder) : false;
-    const summary = element("summary", "", "folder-tree-summary");
-    summary.append(element("span", group.folder, "folder-tree-name"));
-    summary.append(element("span", group.items.length + (group.items.length === 1 ? " attempt" : " attempts"), "folder-tree-count"));
-    node.append(summary);
-    const inner = element("div", "", "folder-tree-topics history-folder-body");
-    /* Cards below; topic picking happens in the browser above the list. */
-    const activeTopic = historyFolderTopic.get(group.folder) || "";
-    for (const entry of group.items) {
-      if (activeTopic && String(entry.topic || "").toLowerCase() !== activeTopic.toLowerCase()) continue;
-      inner.append(attemptReviewCard(entry.attempt));
-    }
-    node.append(inner);
-    list.append(node);
-  }
+  list.append(element("h3", activeTopic, "selected-topic-heading"));
+  for (const entry of visible) list.append(attemptReviewCard(entry));
   status("history-status");
 }
 
@@ -2512,10 +2544,6 @@ function renderHistoryTopicBrowser(attempts) {
     summary.append(element("span", topicsInGroup.length + (topicsInGroup.length === 1 ? " topic" : " topics"), "folder-tree-count"));
     details.append(summary);
     const body = element("div", "", "folder-tree-topics");
-    const all = action("All topics", () => setHistoryTopic(group.folder, ""), "folder-tree-topic folder-topic-chip");
-    all.dataset.topic = "";
-    all.setAttribute("aria-pressed", String(!historyFolderTopic.get(group.folder)));
-    body.append(all);
     for (const topic of topicsInGroup) {
       const chip = action(topic, () => setHistoryTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
       chip.dataset.topic = topic;
@@ -2530,11 +2558,9 @@ function renderHistoryTopicBrowser(attempts) {
 }
 
 function setHistoryTopic(folder, topic) {
+  historyFolderTopic.clear();
   if (topic) historyFolderTopic.set(folder, topic);
-  else historyFolderTopic.delete(folder);
   renderHistory();
-  const node = byId("history-list")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
-  if (node) node.open = true;
   const browserNode = byId("history-topic-browser")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
   if (browserNode) browserNode.open = true;
 }
@@ -2566,7 +2592,7 @@ function scheduleTopicRevision(topic, recommendation) {
   form.elements.title.value = ("Revise " + topic).slice(0, 120);
   form.elements.notes.value = String(recommendation || ("Review the material and practise questions for " + topic + ".")).slice(0, 500);
   form.elements.type.value = "study";
-  setScheduleTime("18:00");
+  form.elements.time.value = "18:00";
   form.elements.reminder.value = "15";
   status("schedule-status", "Revision session prepared. Choose a date and time, then add it to your calendar.");
   form.elements.title.focus();
@@ -3282,12 +3308,13 @@ async function refreshTutorHistory() {
     open.type = "button";
     open.append(element("strong", title), element("span", turns.length + " messages - " + new Date(last.time).toLocaleDateString(), "muted small"));
     open.addEventListener("click", () => { loadTutorChat(id); closeChatHistory(); });
-    const remove = action("🗑", () => {
+    const remove = action("", () => {
       remove.hidden = true;
       confirmDelete.hidden = false;
       cancel.hidden = false;
       open.disabled = true;
     }, "button ghost icon-button chat-history-delete");
+    setTrashIcon(remove);
     remove.setAttribute("aria-label", "Delete chat");
     remove.title = "Delete chat";
     const confirmDelete = action("✓", async () => {

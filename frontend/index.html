@@ -121,7 +121,7 @@
           <article class="card metric"><span>Marks earned</span><strong id="metric-accuracy">—</strong></article>
           <article class="card metric"><span>Topics practiced</span><strong id="metric-topics">0</strong></article>
           <article class="card metric streak-metric">
-            <div class="streak-title"><span>Learning streak</span></div>
+            <div class="streak-title"><span>Learning streak</span><span class="streak-total" aria-label="Total study days"><span aria-hidden="true">🔥</span><strong id="streak-days">0</strong><span>days</span></span></div>
             <strong id="metric-streak" class="streak-message">Glowing</strong>
             <div id="streak-week" class="streak-week" aria-label="Study activity this week"></div>
           </article>
@@ -138,14 +138,18 @@
             <div id="recommendations" class="list"></div>
           </article>
         </div>
-        <article class="card">
-          <div class="achievement-summary">
-            <div><span class="eyebrow">STUDY POINTS</span><strong><span id="achievement-points">0</span> XP</strong><p id="reward-status" class="muted small">Earn achievements to unlock profile themes.</p></div>
-            <div class="reward-picker"><label for="reward-theme">Profile theme</label><select id="reward-theme"><option value="default">Default · 0 XP</option></select><button class="button ghost" id="apply-reward-theme" type="button">Apply theme</button></div>
-            <div class="reward-picker"><label for="avatar-frame">Avatar frame</label><select id="avatar-frame"><option value="default">Classic · 0 XP</option></select><button class="button ghost" id="apply-avatar-frame" type="button">Apply frame</button></div>
-          </div>
-          <h2>Achievements &amp; rewards</h2>
-          <div id="achievements" class="achievements"></div>
+        <article class="card achievement-card">
+          <details id="achievement-disclosure" class="achievement-disclosure">
+            <summary><span class="achievement-trophy" aria-hidden="true">🏆</span><span class="achievement-summary-title"><strong>Achievements &amp; rewards</strong><small>Milestones, themes, and avatar frames</small></span><span class="achievement-summary-xp"><strong><span id="achievement-points">0</span> XP</strong><small>Study points</small></span><span class="achievement-chevron" aria-hidden="true">⌄</span></summary>
+            <div class="achievement-disclosure-content">
+              <div class="achievement-summary">
+                <div><span class="eyebrow">STUDY POINTS</span><p id="reward-status" class="muted small">Earn achievements to unlock profile themes.</p></div>
+                <div class="reward-picker"><label for="reward-theme">Profile theme</label><select id="reward-theme"><option value="default">Default · 0 XP</option></select><button class="button ghost" id="apply-reward-theme" type="button">Apply theme</button></div>
+                <div class="reward-picker"><label for="avatar-frame">Avatar frame</label><select id="avatar-frame"><option value="default">Classic · 0 XP</option></select><button class="button ghost" id="apply-avatar-frame" type="button">Apply frame</button></div>
+              </div>
+              <div id="achievements" class="achievements"></div>
+            </div>
+          </details>
         </article>
       </section>
 
@@ -185,10 +189,10 @@
                       </span>
                     </span>
                   </label>
-                  <div class="schedule-time-group"><span class="field-label">Time</span><div class="schedule-time-picker"><label>Hour<select id="schedule-hour" required></select></label><span aria-hidden="true">:</span><label>Minute<select id="schedule-minute" required></select></label></div><input name="time" type="hidden" value="09:00"></div>
+                  <label>Time <input name="time" type="time" value="09:00" step="60" required></label>
                   <label>Remind me <select name="reminder"><option value="0">At event time</option><option value="15">15 minutes before</option><option value="60">1 hour before</option><option value="1440">1 day before</option><option value="custom">Custom</option></select></label>
+                  <fieldset id="schedule-custom-reminder-wrap" class="alarm-picker" hidden><legend>Custom alarm</legend><label>Remind me at <input id="schedule-custom-alarm-time" type="time" step="60" required></label></fieldset>
                 </div>
-                <fieldset id="schedule-custom-reminder-wrap" class="alarm-picker" hidden><legend>Custom alarm before event</legend><label>Hours<select id="schedule-custom-reminder-hours"></select></label><label>Minutes<select id="schedule-custom-reminder-minutes"></select></label></fieldset>
                 <input name="date" type="hidden">
                 <label>Notes (optional) <textarea name="notes" rows="3" maxlength="500" placeholder="Topics to revise, venue, or what to bring"></textarea></label>
                 <div class="inline"><button class="primary" id="schedule-save">Add to calendar</button></div>
@@ -259,10 +263,20 @@
                 <select id="generate-type"><option value="mixed" selected>Mixed (MCQ + fill-in)</option><option value="mcq">Multiple choice only</option><option value="fill">Fill-in-the-blank only</option></select>
               </label>
             </div>
-            <div class="save-quiz-row"><label for="save-generated-quiz">Would you like to save this quiz in a folder?</label><input id="save-generated-quiz" type="checkbox"><label id="generated-quiz-folder-wrap" class="generated-quiz-folder" hidden>Folder <select id="generated-quiz-folder"></select></label></div>
+            <div class="save-quiz-layout"><div class="save-quiz-row"><label for="save-generated-quiz">Would you like to save this quiz?</label><input id="save-generated-quiz" type="checkbox"></div><label id="generated-quiz-folder-wrap" class="generated-quiz-folder" hidden>Folder <select id="generated-quiz-folder"></select></label></div>
             <button class="primary" id="topic-generate-submit"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Generate questions</span></button>
             <p id="topic-generate-status" class="status" role="status" aria-live="polite"></p>
           </form>
+        </article>
+        <article class="card youtube-card">
+          <div class="card-head"><div><h2>YouTube videos</h2><p class="muted">Three videos for one saved topic.</p></div><span class="youtube-brand-mark" aria-hidden="true">▶</span></div>
+          <div class="youtube-controls">
+            <label>Folder <select id="youtube-folder"><option value="">Choose a folder</option></select></label>
+            <label id="youtube-topic-wrap" hidden>Topic <select id="youtube-topic" disabled><option value="">Choose a topic</option></select></label>
+            <button type="button" id="youtube-refresh" class="button ghost" disabled><span aria-hidden="true">↻</span> Refresh</button>
+          </div>
+          <p id="youtube-status" class="status" role="status" aria-live="polite"></p>
+          <div id="youtube-results" class="youtube-results" aria-live="polite"></div>
         </article>
         <article class="card material-library-card">
           <div class="card-head"><div><h2>My materials</h2><p class="muted">Open a folder to view its materials.</p></div></div>
