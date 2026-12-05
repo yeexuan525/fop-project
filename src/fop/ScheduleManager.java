@@ -125,11 +125,11 @@ public final class ScheduleManager {
         if (date == null || time == null) throw new InvalidQuizInputException("Choose a valid date and time.");
         try { LocalDate.parse(date); LocalTime.parse(time); }
         catch (DateTimeParseException e) { throw new InvalidQuizInputException("Choose a valid date and time."); }
-        if (!"exam".equals(type) && !"study".equals(type)) {
-            throw new InvalidQuizInputException("Choose an exam or study task.");
+        if (type == null || type.length() > 32 || type.contains("|") || type.matches("(?s).*\\p{Cntrl}.*")) {
+            throw new InvalidQuizInputException("Use a short event type without control characters.");
         }
-        if (reminder != 0 && reminder != 15 && reminder != 60 && reminder != 1440) {
-            throw new InvalidQuizInputException("Choose a reminder time from the list.");
+        if (reminder < 0 || reminder > 10080) {
+            throw new InvalidQuizInputException("Choose a reminder between 0 and 10,080 minutes.");
         }
     }
 

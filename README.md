@@ -1,6 +1,6 @@
-# Study Tutor
+# SCOREUP
 
-Study Tutor is a Java-backed website for practicing quizzes and planning exam revision. The Java server handles accounts, material processing, grading, and text-file persistence. The browser uses HTML, CSS, and JavaScript. The console app remains available.
+SCOREUP is a Java-backed website for practicing quizzes and planning exam revision. The Java server handles accounts, material processing, grading, and text-file persistence. The browser uses HTML, CSS, and JavaScript. The console app remains available.
 
 The website includes a monthly study calendar for exams and study tasks, optional browser reminders while the website is open, a per-account profile picture, and ten achievement badges. Earned badges grant study points that unlock profile color themes.
 

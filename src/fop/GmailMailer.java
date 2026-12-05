@@ -46,13 +46,13 @@ public final class GmailMailer {
             command(input, output, "MAIL FROM:<" + username + ">", 250);
             command(input, output, "RCPT TO:<" + recipient + ">", 250, 251);
             command(input, output, "DATA", 354);
-            String body = "Your Study Tutor password reset code is " + code
+            String body = "Your SCOREUP password reset code is " + code
                     + ". It expires in 15 minutes. If you did not request this, you can ignore this email.";
             String encoded = Base64.getMimeEncoder(76, "\r\n".getBytes(StandardCharsets.US_ASCII))
                     .encodeToString(body.getBytes(StandardCharsets.UTF_8));
-            output.write("From: Study Tutor <" + username + ">\r\n");
+            output.write("From: SCOREUP <" + username + ">\r\n");
             output.write("To: <" + recipient + ">\r\n");
-            output.write("Subject: Study Tutor password reset code\r\n");
+            output.write("Subject: SCOREUP password reset code\r\n");
             output.write("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n");
             output.write("Content-Transfer-Encoding: base64\r\n\r\n" + encoded + "\r\n.\r\n");
             output.flush();

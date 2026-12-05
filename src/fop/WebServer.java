@@ -12,6 +12,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.List;
@@ -53,7 +54,7 @@ public class WebServer {
     private static final class Session {
         /** Keeps the signed-in learner and their current in-progress practice session. */
         final String token = UUID.randomUUID().toString();
-        final User user;
+        User user;
         final long expires = System.currentTimeMillis() + SESSION_LIFETIME;
         Practice practice;
         Session(User user) { this.user = user; }
@@ -93,7 +94,7 @@ public class WebServer {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         } catch (java.net.BindException e) {
             System.out.println("Port " + port + " is already in use.");
-            System.out.println("Another copy of Study Tutor is probably still running.");
+            System.out.println("Another copy of SCOREUP is probably still running.");
             System.out.println("Close it, or start this one on a different port, for example:");
             System.out.println("    java -cp build/classes fop.WebServer 8081");
             return;
@@ -469,16 +470,13 @@ public class WebServer {
     }
 
     private static synchronized void saveMaterial(String userId, String title, String topic, byte[] data,
-            String extension, int questionStart) throws IOException {
+            String extension, int questionStart, String folder) throws IOException {
         Files.createDirectories(Path.of("materials"));
         String id = UUID.randomUUID().toString();
         String storedName = id + "." + extension;
         String[] questionIds = new String[MANAGER.getQuestionCount() - questionStart];
         for (int i = questionStart; i < MANAGER.getQuestionCount(); i++) questionIds[i - questionStart] = MANAGER.getQuestions()[i].getQuestionId();
-        /* AI-generated quizzes live in the shared Others folder instead of
-           creating a fresh folder for every topic. */
-        String folder = "Others";
-        ensureOthersFolder(userId);
+        if (folder.equalsIgnoreCase("Others")) ensureOthersFolder(userId);
         MaterialItem item = new MaterialItem(id, userId, title, topic, folder, storedName, questionIds);
         Path target = Path.of("materials", storedName);
         Files.write(target, data);
@@ -956,6 +954,7 @@ public class WebServer {
                     AVATARS.save(session.user.getUserId(), mime, image);
                     json(exchange, userJson(session.user));
                 }
+                case "profile-name" -> updateProfileName(exchange, session);
                 case "logout" -> {
                     for (int i = 0; i < sessionCount; i++) {
                         if (sessions[i] == session) removeSession(i);
@@ -980,6 +979,7 @@ public class WebServer {
                 case "attempt-delete" -> deleteAttempt(exchange, session, query);
                 case "material-folder" -> moveMaterial(exchange, session, query);
                 case "material-delete" -> deleteMaterial(exchange, session, query);
+                case "material-generate" -> generateFromSavedMaterial(exchange, session, query);
                 case "favorite", "unfavorite" -> {
                     String id = getParam(query, "id").strip();
                     boolean exists = false;
@@ -990,7 +990,7 @@ public class WebServer {
                     setFavorite(session.user.getUserId(), id, route.equals("favorite"));
                     json(exchange, favoritesJson(session.user.getUserId()));
                 }
-                case "generate-slides", "generate-material" -> generate(exchange, query, session.user.getUserId());
+                case "generate-slides", "generate-material" -> generate(exchange, query, session.user.getUserId(), route);
                 case "practice" -> startPractice(exchange, session);
                 case "answer" -> answer(exchange, session, query);
                 case "chat" -> respondInChat(exchange, session, query);
@@ -1126,6 +1126,23 @@ public class WebServer {
                 + ",\"avatar\":" + quote(AVATARS.getDataUrl(user.getUserId())) + "}";
     }
 
+    private static synchronized void updateProfileName(HttpExchange exchange, Session session)
+            throws IOException, InvalidQuizInputException {
+        String name = getParam(readText(exchange, 2048), "name").strip();
+        if (name.isEmpty() || name.length() > 100 || name.matches("(?s).*[|\\p{Cntrl}].*")) {
+            throw new InvalidQuizInputException("Use a nickname of 1–100 characters.");
+        }
+        User previous = MANAGER.replaceName(session.user.getUserId(), name);
+        session.user = MANAGER.findUser(previous.getUserId());
+        try { FILES.writeUsers(MANAGER); }
+        catch (IOException e) {
+            MANAGER.restoreUser(previous);
+            session.user = previous;
+            throw e;
+        }
+        json(exchange, userJson(session.user));
+    }
+
     /** Reads and validates the form for creating or updating a calendar entry. */
     private static String saveScheduleEvent(HttpExchange exchange, Session session, String id)
             throws IOException, InvalidQuizInputException {
@@ -1143,7 +1160,7 @@ public class WebServer {
         return SCHEDULE.toJson(session.user.getUserId());
     }
 
-    private static void generate(HttpExchange exchange, String query, String userId)
+    private static void generate(HttpExchange exchange, String query, String userId, String route)
             throws IOException, InvalidQuizInputException, AIServiceException {
         String topic = getParam(query, "topic").strip();
         String quantity = getParam(query, "count");
@@ -1157,6 +1174,17 @@ public class WebServer {
         }
         if (count < 1 || count > 20) {
             throw new InvalidQuizInputException("Questions must be a whole number from 1 to 20.");
+        }
+        boolean saveGeneratedQuiz = route.equals("generate-material") || !"false".equalsIgnoreCase(getParam(query, "store"));
+        String folder = saveGeneratedQuiz ? getParam(query, "folder").strip() : "";
+        if (saveGeneratedQuiz) {
+            if (folder.isEmpty()) folder = "Others";
+            boolean ownedFolder = false;
+            for (int i = 0; i < studyFolderCount; i++) {
+                if (studyFolders[i].userId().equalsIgnoreCase(userId) && studyFolders[i].name().equalsIgnoreCase(folder)) ownedFolder = true;
+            }
+            if (!ownedFolder && folder.equalsIgnoreCase("Others")) { ensureOthersFolder(userId); ownedFolder = true; }
+            if (!ownedFolder) throw new InvalidQuizInputException("Choose one of your folders.");
         }
         String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
         if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("multipart/")) {
@@ -1205,35 +1233,102 @@ public class WebServer {
             MANAGER.discardAddedQuestions(previousCount);
             throw e;
         }
-        try {
-            FILES.writeQuestions(MANAGER);
-            saveMaterial(userId, title, topic, sourceData, extension, previousCount);
-        } catch (IOException e) {
-            MANAGER.discardAddedQuestions(previousCount);
-            try { FILES.writeQuestions(MANAGER); } catch (IOException ignored) {}
-            throw e;
+        if (saveGeneratedQuiz) {
+            try {
+                FILES.writeQuestions(MANAGER);
+                saveMaterial(userId, title, topic, sourceData, extension, previousCount, folder);
+            } catch (IOException e) {
+                MANAGER.discardAddedQuestions(previousCount);
+                try { FILES.writeQuestions(MANAGER); } catch (IOException ignored) {}
+                throw e;
+            }
         }
         json(exchange, "{\"added\":" + added + ",\"type\":" + quote(type) + ",\"topic\":" + quote(topic) + "}");
     }
 
+    private static synchronized void generateFromSavedMaterial(HttpExchange exchange, Session session, String query)
+            throws IOException, InvalidQuizInputException, AIServiceException {
+        int index = findMaterial(session.user.getUserId(), getParam(query, "id"));
+        if (index < 0) throw new InvalidQuizInputException("Choose one of your saved materials.");
+        MaterialItem item = materials[index];
+        String topic = item.topic().strip();
+        if (topic.isEmpty()) throw new InvalidQuizInputException("Add a topic to this material before generating a quiz.");
+        int count;
+        try { count = Integer.parseInt(getParam(query, "count")); }
+        catch (NumberFormatException e) { throw new InvalidQuizInputException("Choose between 1 and 20 questions."); }
+        if (count < 1 || count > 20) throw new InvalidQuizInputException("Choose between 1 and 20 questions.");
+        String type = getParam(query, "type").toLowerCase(Locale.ROOT);
+        if (!type.equals("mcq") && !type.equals("fill") && !type.equals("mixed")) type = "mixed";
+        Path source = Path.of("materials", item.storedName());
+        if (!Files.isRegularFile(source)) throw new InvalidQuizInputException("This saved file is missing. Upload it again to use it.");
+        byte[] data = Files.readAllBytes(source);
+        String extension = item.storedName().substring(item.storedName().lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        String text = null;
+        byte[] attachment = null;
+        String mimeType = "application/pdf";
+        if (extension.equals("pdf")) {
+            if (!LearningMaterial.isPdf(data)) throw new InvalidQuizInputException("This saved PDF is not readable.");
+            attachment = data;
+        } else if (List.of("png", "jpg", "jpeg", "webp").contains(extension)) {
+            mimeType = switch (extension) { case "png" -> "image/png"; case "webp" -> "image/webp"; default -> "image/jpeg"; };
+            if (!isImage(data, mimeType)) throw new InvalidQuizInputException("This saved image is not readable.");
+            attachment = data;
+        } else text = LearningMaterial.readText(extension, data);
+
+        int previousCount = MANAGER.getQuestionCount();
+        int added;
+        try { added = MANAGER.generateFromMaterial(topic, text, attachment, count, type, AI, mimeType); }
+        catch (AIServiceException e) { MANAGER.discardAddedQuestions(previousCount); throw e; }
+        MaterialItem previous = item;
+        String[] ids = Arrays.copyOf(item.questionIds(), item.questionIds().length + MANAGER.getQuestionCount() - previousCount);
+        for (int i = previousCount; i < MANAGER.getQuestionCount(); i++) ids[item.questionIds().length + i - previousCount] = MANAGER.getQuestions()[i].getQuestionId();
+        materials[index] = new MaterialItem(item.id(), item.userId(), item.title(), item.topic(), item.folder(), item.storedName(), ids);
+        try { FILES.writeQuestions(MANAGER); writeMaterials(); }
+        catch (IOException e) {
+            materials[index] = previous;
+            MANAGER.discardAddedQuestions(previousCount);
+            try { FILES.writeQuestions(MANAGER); writeMaterials(); } catch (IOException ignored) {}
+            throw e;
+        }
+        json(exchange, "{\"added\":" + added + ",\"topic\":" + quote(topic) + "}");
+    }
+
     private static void startPractice(HttpExchange exchange, Session session) throws IOException, InvalidQuizInputException {
         String form = readText(exchange, 4096);
-        String topic = getParam(form, "topic").strip();
+        List<String> topics = Arrays.stream(getParams(form, "topic")).map(String::strip)
+                .filter(value -> !value.isEmpty()).distinct().toList();
         int seconds = Integer.parseInt(getParam(form, "seconds"));
         int limit = Integer.parseInt(getParam(form, "limit"));
         if (seconds < 0 || seconds > MAX_SECONDS || limit < 0 || limit > 20) {
             throw new InvalidQuizInputException("Choose a valid practice time and question limit.");
         }
-        Question[] all = "__favorites__".equals(topic) ? getFavoriteQuestions(session.user.getUserId()) : MANAGER.getQuestionsByTopic(topic);
-        if (all.length == 0) throw new InvalidQuizInputException("This topic has no questions yet.");
+        if (topics.isEmpty() || (topics.contains("__favorites__") && topics.size() > 1)) {
+            throw new InvalidQuizInputException("Choose one or more quiz topics.");
+        }
+        String attemptTopic = topics.size() == 1 && "__favorites__".equals(topics.get(0))
+                ? "Favorites review" : topics.get(0);
+        Question[] all;
+        if (topics.size() == 1 && "__favorites__".equals(topics.get(0))) {
+            all = getFavoriteQuestions(session.user.getUserId());
+        } else {
+            ArrayList<Question> combined = new ArrayList<>();
+            for (String topic : topics) {
+                Question[] topicQuestions = MANAGER.getQuestionsByTopic(topic);
+                if (topicQuestions.length == 0) throw new InvalidQuizInputException("A selected topic has no questions yet.");
+                if (combined.isEmpty()) attemptTopic = topicQuestions[0].getTopic();
+                combined.addAll(Arrays.asList(topicQuestions));
+            }
+            all = combined.toArray(Question[]::new);
+        }
+        if (all.length == 0) throw new InvalidQuizInputException("No questions are available for these topics yet.");
         Question[] selected = all;
-        if (limit != 0) {
+        if (limit != 0 && topics.size() == 1) {
             selected = new Question[Math.min(limit, all.length)];
             int found = 0;
             QuizAttempt[] history = MANAGER.getAttempts();
             for (int i = MANAGER.getAttemptCount() - 1; i >= 0 && found < selected.length; i--) {
                 QuizAttempt attempt = history[i];
-                if (!attempt.getUserId().equalsIgnoreCase(session.user.getUserId()) || !attempt.getTopic().equalsIgnoreCase(topic)) continue;
+                if (!attempt.getUserId().equalsIgnoreCase(session.user.getUserId()) || !attempt.getTopic().equalsIgnoreCase(attemptTopic)) continue;
                 for (QuizAttempt.Mistake mistake : attempt.getMistakes()) {
                     for (Question question : all) {
                         if (question.getPrompt().equals(mistake.prompt()) && !contains(selected, question)) {
@@ -1249,7 +1344,7 @@ public class WebServer {
                 if (!contains(selected, question)) selected[found++] = question;
             }
         }
-        Practice practice = new Practice("__favorites__".equals(topic) ? "Favorites review" : all[0].getTopic(), selected, seconds);
+        Practice practice = new Practice(attemptTopic, selected, seconds);
         session.practice = practice;
         json(exchange, "{\"id\":" + quote(practice.id) + ",\"seconds\":" + seconds
                 + ",\"deadline\":" + practice.deadline + ",\"longest\":" + MAX_SECONDS
@@ -1446,6 +1541,16 @@ public class WebServer {
             if (parts.length == 2 && parts[0].equals(key)) return URLDecoder.decode(parts[1], StandardCharsets.UTF_8);
         }
         return "";
+    }
+
+    private static String[] getParams(String query, String key) {
+        if (query == null) return new String[0];
+        ArrayList<String> values = new ArrayList<>();
+        for (String pair : query.split("&")) {
+            String[] parts = pair.split("=", 2);
+            if (parts.length == 2 && parts[0].equals(key)) values.add(URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+        }
+        return values.toArray(String[]::new);
     }
 
     private static byte[] readBytes(HttpExchange exchange, int limit) throws IOException, InvalidQuizInputException {

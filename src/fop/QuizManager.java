@@ -98,6 +98,17 @@ public class QuizManager {
         throw new InvalidQuizInputException("Account not found.");
     }
 
+    User replaceName(String userId, String name) throws InvalidQuizInputException {
+        for (int i = 0; i < userCount; i++) {
+            if (users[i].getUserId().equalsIgnoreCase(userId.trim())) {
+                User previous = users[i];
+                users[i] = new User(previous.getUserId(), name, previous.getPassword());
+                return previous;
+            }
+        }
+        throw new InvalidQuizInputException("Account not found.");
+    }
+
     void restoreUser(User previous) {
         for (int i = 0; i < userCount; i++) {
             if (users[i].getUserId().equalsIgnoreCase(previous.getUserId())) {
