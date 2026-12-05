@@ -61,7 +61,7 @@
               <span id="reset-email-error" class="field-error" hidden></span>
             </label>
             <button type="button" id="send-reset-code" class="button primary"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Send verification code</span></button>
-            <button type="button" id="reset-email-back" class="link-button">Back to sign up</button>
+            <button type="button" id="reset-email-back" class="link-button">Back to sign in</button>
           </section>
           <section id="reset-code-step" hidden>
             <label>Verification code
@@ -70,12 +70,12 @@
               <span id="reset-code-error" class="field-error" hidden></span>
             </label>
             <label>New password <span class="password-entry"><input name="newPassword" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="reset-pw-hint reset-pw-error"><button class="password-toggle" type="button" data-password-toggle="newPassword" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m4 4 16 16"/></svg></button></span>
-              <span id="reset-pw-hint" class="field-hint reset-password-rule">Use at least 8 characters.</span>
+              <span id="reset-pw-hint" class="field-hint reset-password-rule" hidden>Use at least 8 characters.</span>
               <span id="reset-pw-error" class="field-error" hidden></span>
             </label>
             <label>Confirm new password <input name="confirmPassword" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="reset-confirm-error"><span id="reset-confirm-error" class="field-error" hidden></span></label>
             <button class="button primary"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Reset password</span></button>
-            <button type="button" id="reset-back" class="link-button">Back to sign up</button>
+            <button type="button" id="reset-back" class="link-button">Back to sign in</button>
           </section>
           <p id="reset-status" class="status" role="status" aria-live="polite"></p>
         </form>
@@ -120,7 +120,7 @@
         </div>
         <div class="metrics">
           <article class="card metric"><span>Completed quizzes</span><strong id="metric-attempts">0</strong></article>
-          <article class="card metric"><span>Marks earned</span><strong id="metric-accuracy">—</strong></article>
+          <article class="card metric"><span>Average accuracy (%)</span><strong id="metric-accuracy">—</strong></article>
           <article class="card metric"><span>Study time today</span><strong id="metric-study-time">0m</strong></article>
           <article class="card metric streak-metric">
             <div class="streak-title"><span>Learning streak</span><span class="streak-total" aria-label="Total study days"><span aria-hidden="true">🔥</span><strong id="streak-days">0</strong><span>days</span></span></div>
@@ -130,22 +130,30 @@
         </div>
         <div class="dashboard-grid">
           <article class="card">
-            <h2>Knowledge heatmap</h2>
-            <p class="muted">Your share of available marks across attempts in each topic. Select a topic to jump to its revision actions.</p>
-            <div id="heatmap" class="heatmap"></div>
-            <div class="legend"><span class="low">Below 60%</span><span class="medium">60–79%</span><span class="high">80% and above</span></div>
+            <h2>Weakest Topic / Focus Area Spotlight</h2>
+            <p class="muted">Topics below 70% accuracy</p>
+            <div id="weakest-topics" class="weakest-topic-list"></div>
           </article>
           <article class="card">
-            <h2>Revision plan</h2>
-            <div id="recommendations" class="list"></div>
+            <h2>Weekly XP activity</h2>
+            <div class="weekly-chart-wrap">
+              <div id="weekly-xp-tooltip" class="weekly-xp-tooltip" role="status" hidden></div>
+              <div id="weekly-xp-chart" class="weekly-xp-chart" aria-label="XP earned Monday through Sunday"></div>
+            </div>
           </article>
         </div>
+        <article class="card daily-task-card">
+          <div class="daily-task-heading"><h2>Daily tasks</h2><span id="daily-task-count" class="muted small">0 / 6 claimed</span></div>
+          <progress id="daily-task-progress" class="daily-task-progress" max="6" value="0" aria-label="Daily tasks claimed"></progress>
+          <div id="daily-task-list" class="daily-task-list"></div>
+          <p id="daily-task-complete" class="daily-task-complete" hidden>Yay! All done for today — One step closer to leveling up 🌱✨</p>
+        </article>
         <article class="card achievement-card">
           <details id="achievement-disclosure" class="achievement-disclosure">
             <summary><span class="achievement-trophy" aria-hidden="true">🏆</span><span class="achievement-summary-title"><strong>Achievements &amp; rewards</strong><small>Milestones, themes, and avatar frames</small></span><span class="achievement-summary-xp"><strong><span id="achievement-points">0</span> XP</strong><small>Study points</small></span><span class="achievement-chevron" aria-hidden="true">⌄</span></summary>
             <div class="achievement-disclosure-content">
               <div class="achievement-summary">
-                <div><span class="eyebrow">STUDY POINTS</span><p id="reward-status" class="muted small">Earn achievements to unlock profile themes.</p></div>
+                <div><span class="eyebrow">STUDY POINTS</span><p id="reward-status" class="muted small">Earn XP to unlock profile rewards.</p></div>
                 <div class="reward-picker"><label for="reward-theme">Profile theme</label><select id="reward-theme"><option value="default">Default · 0 XP</option></select><button class="button ghost" id="apply-reward-theme" type="button">Apply theme</button></div>
                 <div class="reward-picker"><label for="avatar-frame">Avatar frame</label><select id="avatar-frame"><option value="default">Classic · 0 XP</option></select><button class="button ghost" id="apply-avatar-frame" type="button">Apply frame</button></div>
               </div>
@@ -166,7 +174,7 @@
             </h2>
             <button class="button ghost" id="enable-reminders" type="button">Enable reminders</button>
           </div>
-          <p id="calendar-reminder-status" class="muted small">Browser reminders appear while this website is open.</p>
+          <p id="calendar-reminder-status" class="muted small"></p>
           <div class="calendar-weekdays" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
           <div id="calendar-grid" class="calendar-grid" role="grid" aria-label="Study calendar"></div>
         </article>
@@ -279,7 +287,7 @@
           </form>
         </article>
         <article class="card youtube-card">
-          <div class="card-head"><div><h2>YouTube videos</h2><p class="muted">Three videos for one saved topic.</p></div><span class="youtube-brand-mark" aria-hidden="true">▶</span></div>
+          <div class="card-head"><div><h2>YouTube videos</h2><p class="muted">Recommended YouTube videos related to your topic.</p></div><span class="youtube-brand-mark" aria-hidden="true">▶</span></div>
           <div class="youtube-controls">
             <label>Folder <select id="youtube-folder"><option value="">Choose a folder</option></select></label>
             <label id="youtube-topic-wrap" hidden>Topic <select id="youtube-topic" disabled><option value="">Choose a topic</option></select></label>
@@ -373,22 +381,18 @@
       </section>
 
       <section id="favorites" class="view" hidden>
-        <header class="page-heading"><h1>Favorite questions</h1><p>Save questions with the star, then come here to review just your favorites.</p></header>
+        <header class="page-heading"><h1>Favorites</h1></header>
         <article class="card">
           <div class="card-head">
-            <h2>Your saved questions</h2>
-            <div class="inline">
-              <label class="compact-field">Sort by
-                <select id="favorite-sort">
-                  <option value="newest">Newest</option>
-                  <option value="mcq">MCQ first</option>
-                  <option value="fill">Fill-in-the-blank first</option>
-                </select>
-              </label>
-              <button type="button" id="practice-favorites" class="primary">Practice favorites</button>
-            </div>
+            <label class="compact-field">Sort by
+              <select id="favorite-sort">
+                <option value="newest">Newest</option>
+                <option value="mcq">MCQ first</option>
+                <option value="fill">Fill-in-the-blank first</option>
+              </select>
+            </label>
+            <button type="button" id="practice-favorites" class="primary">Practice favorites</button>
           </div>
-          <p class="muted small">Open a folder, then pick one of its topics to see the questions you starred.</p>
           <div id="favorite-topic-browser" class="practice-topic-browser" aria-label="Choose a folder, then a topic"></div>
           <p id="favorites-status" class="status" role="status" aria-live="polite"></p>
           <div id="favorite-list" class="list bank-list"></div>
@@ -398,7 +402,6 @@
       <section id="history" class="view" hidden>
         <header class="page-heading"><h1>Quiz history</h1><p>See your saved attempts and scores.</p></header>
         <article class="card">
-          <p class="muted small">Open a folder, then pick one of its topics to see the attempts for it.</p>
           <div id="history-topic-browser" class="practice-topic-browser" aria-label="Choose a folder, then a topic"></div>
           <p id="history-status" class="status" role="status" aria-live="polite"></p>
           <div id="history-list" class="list"></div>

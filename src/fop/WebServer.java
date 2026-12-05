@@ -211,11 +211,16 @@ public class WebServer {
         if (identifier.isEmpty() || identifier.length() > 150 || identifier.matches("(?s).*\\p{Cntrl}.*")) {
             throw new InvalidQuizInputException("Enter the email or username on your account.");
         }
+        User account = MANAGER.findLoginUser(identifier);
+        if (account == null) {
+            json(exchange, "{\"sent\":false,\"accountExists\":false,\"message\":"
+                    + quote("No account has been created with this email or username.") + "}");
+            return;
+        }
         if (!GmailMailer.isConfigured()) {
             throw new InvalidQuizInputException("Password reset email is not ready yet. The project owner must set up a sender Gmail in config.txt (SMTP_USER and SMTP_APP_PASSWORD) before reset emails can be sent.");
         }
-        User account = MANAGER.findLoginUser(identifier);
-        String cooldownKey = account == null ? identifier.toLowerCase(Locale.ROOT) : account.getUserId().toLowerCase(Locale.ROOT);
+        String cooldownKey = account.getUserId().toLowerCase(Locale.ROOT);
         long now = System.currentTimeMillis();
         long availableAt = 0;
         int cooldownIndex = -1;
@@ -230,20 +235,18 @@ public class WebServer {
         }
         if (availableAt > now) {
             int seconds = (int) Math.ceil((availableAt - now) / 1000.0);
-            json(exchange, "{\"sent\":false,\"retryAfterSeconds\":" + seconds
+            json(exchange, "{\"sent\":false,\"accountExists\":true,\"retryAfterSeconds\":" + seconds
                     + ",\"message\":" + quote("Please wait before requesting another code.") + "}");
             return;
         }
-        if (account != null) {
-            String email = account.getUserId();
-            String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
-            saveResetCode(email, code);
-            try {
-                GmailMailer.sendResetCode(email, code);
-            } catch (IOException e) {
-                removeResetCodes(email);
-                throw new InvalidQuizInputException("Could not send the reset email. Check the Gmail settings and try again.");
-            }
+        String email = account.getUserId();
+        String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
+        saveResetCode(email, code);
+        try {
+            GmailMailer.sendResetCode(email, code);
+        } catch (IOException e) {
+            removeResetCodes(email);
+            throw new InvalidQuizInputException("Could not send the reset email. Check the Gmail settings and try again.");
         }
         long nextAllowed = now + 2 * 60 * 1000L;
         if (cooldownIndex >= 0) resetCooldowns[cooldownIndex] = new ResetCooldown(cooldownKey, nextAllowed);
@@ -251,7 +254,7 @@ public class WebServer {
             if (resetCooldownCount == resetCooldowns.length) resetCooldowns = Arrays.copyOf(resetCooldowns, resetCooldowns.length * 2);
             resetCooldowns[resetCooldownCount++] = new ResetCooldown(cooldownKey, nextAllowed);
         }
-        json(exchange, "{\"sent\":true,\"retryAfterSeconds\":120}");
+        json(exchange, "{\"sent\":true,\"accountExists\":true,\"retryAfterSeconds\":120}");
     }
 
     private static void resetPassword(HttpExchange exchange) throws IOException, InvalidQuizInputException {

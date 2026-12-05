@@ -120,6 +120,7 @@ async function api(route, options) {
     ? contents.error : "Request failed (" + response.status + "). Please try again.";
   if (!response.ok) {
     if (response.status === 401 && user) {
+      stopStudyTimeTracking();
       user = null;
       resetQuiz();
       byId("quiz-card").hidden = true;
@@ -469,30 +470,35 @@ byId("forgot-password").addEventListener("click", () => {
   byId("reset-form").hidden = false;
   byId("reset-email-step").hidden = false;
   byId("reset-code-step").hidden = true;
+  byId("reset-pw-hint").hidden = true;
+  status("reset-status");
+  updateResetPasswordIndicators();
   byId("reset-form").elements.email.value = authForm.elements.id.value.trim();
   byId("auth-title").textContent = "Reset your password";
   byId("reset-form").elements.email.focus();
 });
 
-function returnToSignup() {
+function returnToSignIn() {
   document.querySelector(".auth-content").classList.remove("is-resetting");
   window.clearInterval(resetResendTimer);
   resetResendTimer = 0;
   byId("resend-reset-code").disabled = false;
   byId("reset-resend-countdown").textContent = "";
+  const identifier = byId("reset-form").elements.email.value.trim();
   byId("reset-form").reset();
-  byId("reset-form").hidden = true;
-  authForm.hidden = false;
   byId("reset-email-error").hidden = true;
   byId("reset-code-error").hidden = true;
   byId("reset-pw-error").hidden = true;
   byId("reset-confirm-error").hidden = true;
   renderResetCodeDigits();
   status("reset-status");
-  document.querySelector('[data-auth="signup"]').click();
+  byId("reset-pw-valid").hidden = true;
+  byId("reset-confirm-valid").hidden = true;
+  if (identifier) authForm.elements.id.value = identifier;
+  document.querySelector('[data-auth="login"]').click();
 }
-byId("reset-back").addEventListener("click", returnToSignup);
-byId("reset-email-back").addEventListener("click", returnToSignup);
+byId("reset-back").addEventListener("click", returnToSignIn);
+byId("reset-email-back").addEventListener("click", returnToSignIn);
 
 let resetResendTimer = 0;
 function startResetResendCooldown(seconds = 120) {
@@ -525,8 +531,12 @@ async function sendResetCode(identifier, button) {
     const result = await api("reset-request", post(new URLSearchParams({ email: identifier })));
     cooldownSeconds = Number(result.retryAfterSeconds) || 0;
     if (!result.sent) {
-      status("reset-status");
-      return true;
+      if (result.accountExists === false) {
+        status("reset-status", result.message || "No account has been created with this email or username.", true);
+      } else {
+        status("reset-status", result.message || "Please wait before requesting another code.", true);
+      }
+      return false;
     }
     status("reset-status");
     return true;
@@ -577,6 +587,7 @@ byId("reset-form").addEventListener("submit", async event => {
   const codeOk = /^\d{6}$/.test(code.value.trim());
   const pwOk = newPassword.value.length >= 8;
   const confirmOk = newPassword.value === confirmPassword.value;
+  updateResetPasswordIndicators();
   const codeError = byId("reset-code-error");
   const pwError = byId("reset-pw-error");
   codeError.textContent = codeOk ? "" : "Enter all 6 digits.";
@@ -584,7 +595,7 @@ byId("reset-form").addEventListener("submit", async event => {
   code.setAttribute("aria-invalid", codeOk ? "false" : "true");
   pwError.textContent = pwOk ? "" : "Password is too short.";
   pwError.hidden = pwOk;
-  byId("reset-pw-hint").hidden = !pwOk;
+  byId("reset-pw-hint").hidden = pwOk;
   newPassword.setAttribute("aria-invalid", pwOk ? "false" : "true");
   const confirmError = byId("reset-confirm-error");
   confirmError.textContent = confirmOk ? "" : "Passwords do not match.";
@@ -601,12 +612,13 @@ byId("reset-form").addEventListener("submit", async event => {
     document.querySelector(".auth-content").classList.remove("is-resetting");
     authForm.hidden = false;
     byId("auth-description").hidden = false;
-    byId("auth-title").textContent = "Password updated";
-    byId("auth-description").textContent = "Sign in with your new password.";
-    status("auth-status");
+    byId("auth-title").textContent = "Welcome back";
+    byId("auth-description").textContent = "Sign in to your study workspace.";
+    status("auth-status", "Password changed. Sign in with your new password.");
     newPassword.value = "";
     form.elements.code.value = "";
     confirmPassword.value = "";
+    updateResetPasswordIndicators();
     authForm.elements.pw.value = "";
     authForm.elements.id.value = email.value.trim();
     window.clearInterval(resetResendTimer);
@@ -621,6 +633,28 @@ byId("reset-form").addEventListener("submit", async event => {
 });
 
 const resetCodeInput = byId("reset-form").elements.code;
+const resetPasswordInput = byId("reset-form").elements.newPassword;
+const resetConfirmInput = byId("reset-form").elements.confirmPassword;
+const resetPasswordValid = element("span", "✓", "password-valid-icon");
+resetPasswordValid.id = "reset-pw-valid";
+resetPasswordValid.setAttribute("aria-hidden", "true");
+resetPasswordValid.hidden = true;
+resetPasswordInput.closest(".password-entry").append(resetPasswordValid);
+const resetConfirmValid = element("span", "✓", "password-valid-icon");
+resetConfirmValid.id = "reset-confirm-valid";
+resetConfirmValid.setAttribute("aria-hidden", "true");
+resetConfirmValid.hidden = true;
+const confirmPasswordEntry = element("span", "", "password-check-entry");
+resetConfirmInput.replaceWith(confirmPasswordEntry);
+confirmPasswordEntry.append(resetConfirmInput, resetConfirmValid);
+function updateResetPasswordIndicators() {
+  const passwordAcceptable = resetPasswordInput.value.length >= 8;
+  const confirmationMatches = resetConfirmInput.value.length > 0
+    && resetPasswordInput.value === resetConfirmInput.value;
+  resetPasswordValid.hidden = !passwordAcceptable;
+  resetConfirmValid.hidden = !confirmationMatches;
+}
+updateResetPasswordIndicators();
 function renderResetCodeDigits() {
   const digits = [...byId("reset-code-step").querySelectorAll(".verification-code-digit")];
   const value = resetCodeInput.value.replace(/\D/g, "").slice(0, 6);
@@ -635,14 +669,19 @@ resetCodeInput.addEventListener("input", () => {
   byId("reset-code-error").hidden = true;
   resetCodeInput.removeAttribute("aria-invalid");
 });
-byId("reset-form").elements.newPassword.addEventListener("input", () => {
+resetPasswordInput.addEventListener("input", () => {
   byId("reset-pw-error").hidden = true;
-  byId("reset-pw-hint").hidden = false;
-  byId("reset-form").elements.newPassword.removeAttribute("aria-invalid");
+  byId("reset-pw-hint").hidden = true;
+  resetPasswordInput.removeAttribute("aria-invalid");
+  updateResetPasswordIndicators();
 });
-byId("reset-form").elements.confirmPassword.addEventListener("input", () => {
+resetPasswordInput.addEventListener("blur", () => {
+  byId("reset-pw-hint").hidden = resetPasswordInput.value.length >= 8;
+});
+resetConfirmInput.addEventListener("input", () => {
   byId("reset-confirm-error").hidden = true;
-  byId("reset-form").elements.confirmPassword.removeAttribute("aria-invalid");
+  resetConfirmInput.removeAttribute("aria-invalid");
+  updateResetPasswordIndicators();
 });
 
 authForm.addEventListener("submit", async event => {
@@ -707,10 +746,21 @@ async function enterWorkspace(account) {
   setAvatar(user.avatar, user.name, preset);
   byId("greeting").textContent = "Welcome, " + user.name;
   renderDailyStudyTime();
-  if (!dailyStudyRefreshInterval) dailyStudyRefreshInterval = window.setInterval(renderDailyStudyTime, 30000);
+  ensureDailyCheckIn();
+  renderDailyTasks();
+  renderWeeklyXpChart();
+  if (!dailyStudyRefreshInterval) dailyStudyRefreshInterval = window.setInterval(() => {
+    renderDailyStudyTime();
+    if (user) {
+      ensureDailyCheckIn();
+      renderDailyTasks();
+      renderWeeklyXpChart();
+    }
+  }, 30000);
   renderStudyStreak();
   byId("auth").hidden = true;
   byId("workspace").hidden = false;
+  startStudyTimeTracking();
   document.querySelector(".skip-link").href = "#main";
   setPage(false);
   window.scrollTo({ top: 0, behavior: "instant" });
@@ -773,13 +823,7 @@ function stopStudyTimeTracking() {
   window.clearInterval(studyTrackInterval);
   studyTrackInterval = 0;
 }
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    if (!studySegmentStarted) return;
-    saveStudyTimeSegment();
-    studySegmentStarted = 0;
-  } else if (quiz && !studySegmentStarted) startStudyTimeTracking();
-});
+window.addEventListener("pagehide", saveStudyTimeSegment);
 
 const profileAvatarHover = byId("profile-avatar-hover");
 const profileAvatarTrigger = byId("profile-avatar-trigger");
@@ -799,6 +843,7 @@ profileAvatarTrigger.addEventListener("click", () => showProfileAvatarPopover(tr
 byId("signout").addEventListener("click", async () => {
   try {
     await api("logout", post());
+    stopStudyTimeTracking();
     location.replace(location.pathname);
   } catch (error) {
     status("app-status", error.message, true);
@@ -2065,13 +2110,9 @@ async function refreshFavorites() {
 
   if (activeTopic) list.append(element("h3", activeTopic, "selected-topic-heading"));
   if (visible.length) for (const item of visible) list.append(bankCard(item));
-  else list.append(element("p", saved.length
-    ? "Choose a folder, then a topic to see its saved questions."
-    : "Star a question while practicing to save it here.", "muted filter-empty"));
+  else if (!saved.length) list.append(element("p", "No saved questions yet.", "muted filter-empty"));
   const count = visible.length;
-  status("favorites-status", count
-    ? count + " saved question" + (count === 1 ? "" : "s")
-    : saved.length ? "Choose a topic to see saved questions." : "No favorites yet.");
+  status("favorites-status", count ? count + " saved question" + (count === 1 ? "" : "s") : "");
   byId("practice-favorites").disabled = !favoriteIds.length || Boolean(quiz);
   const favoriteOption = topicSelect.querySelector('option[value="' + FAVORITES_TOPIC + '"]');
   if (favoriteOption) favoriteOption.disabled = !favoriteIds.length;
@@ -2114,16 +2155,18 @@ function renderFavoriteTopicBrowser(saved) {
   if (!host) return;
   const previousOpen = new Map([...host.querySelectorAll("details")].map(node => [node.dataset.folder, node.open]));
   host.replaceChildren();
-  if (!saved.length) {
-    host.append(element("p", "Star questions while practicing and their topics appear here.", "muted small"));
-    return;
-  }
+  if (!saved.length) return;
   const groups = groupByFolder(saved.map(item => ({ topic: String(item.topic || "").trim(), item })));
   const tree = element("div", "", "folder-tree");
   for (const group of groups) {
     const details = element("details", "", "folder-tree-node");
     details.dataset.folder = group.folder;
     details.open = previousOpen.has(group.folder) ? previousOpen.get(group.folder) : false;
+    details.addEventListener("toggle", () => {
+      if (details.open || !favoriteFolderTopic.has(group.folder)) return;
+      favoriteFolderTopic.clear();
+      refreshFavorites().catch(error => status("favorites-status", error.message, true));
+    });
     const summary = element("summary", "", "folder-tree-summary");
     summary.append(element("span", group.folder, "folder-tree-name"));
     const topicsInGroup = [...new Set(group.items.map(entry => String(entry.topic || "").trim()).filter(Boolean))]
@@ -2145,8 +2188,9 @@ function renderFavoriteTopicBrowser(saved) {
 }
 
 async function setFavoriteTopic(folder, topic) {
+  const wasSelected = (favoriteFolderTopic.get(folder) || "").toLowerCase() === topic.toLowerCase();
   favoriteFolderTopic.clear();
-  if (topic) favoriteFolderTopic.set(folder, topic);
+  if (topic && !wasSelected) favoriteFolderTopic.set(folder, topic);
   await refreshFavorites();
   const browserNode = byId("favorite-topic-browser")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
   if (browserNode) browserNode.open = true;
@@ -2230,7 +2274,7 @@ byId("bank-sort")?.addEventListener("change", event => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Progress, heatmap, history and mistake notebook                     */
+/* Progress, focus areas, history and mistake notebook                 */
 /* ------------------------------------------------------------------ */
 
 function mistakeCard(mistake, topic) {
@@ -2370,13 +2414,12 @@ byId("mistake-sort").addEventListener("change", event => {
 function attemptReviewCard(attempt) {
   const card = element("article", "", "attempt-card");
   const row = element("div", "", "attempt-card-row");
-  const details = element("details", "", "attempt-review-details");
-  details.open = true;
-  const summary = element("summary", "", "attempt-summary");
-  summary.append(element("strong", attempt.topic),
+  const reviewContent = element("div", "", "attempt-review-content");
+  const heading = element("div", "", "attempt-review-heading");
+  heading.append(element("strong", attempt.topic),
     element("span", attempt.score + " / " + attempt.total + " correct", "attempt-score"),
-    element("span", "Review answers", "muted small"));
-  details.append(summary);
+    element("span", "Answers", "muted small"));
+  reviewContent.append(heading);
   const reviewList = element("div", "", "attempt-review-list");
   const reviews = Array.isArray(attempt.reviews) ? attempt.reviews : [];
   for (const review of reviews) {
@@ -2394,7 +2437,7 @@ function attemptReviewCard(attempt) {
       ? "This older attempt only saved its missed answers. New attempts include every answer."
       : "Answer-by-answer review is available for new attempts; this older attempt saved its score only.", "muted small"));
   }
-  details.append(reviewList);
+  reviewContent.append(reviewList);
   const controls = element("div", "", "attempt-delete-controls");
   const remove = action("", () => { remove.hidden = true; approve.hidden = false; cancel.hidden = false; },
     "button ghost icon-button attempt-delete");
@@ -2418,7 +2461,7 @@ function attemptReviewCard(attempt) {
   cancel.setAttribute("aria-label", "Cancel deletion");
   cancel.title = "Cancel deletion";
   controls.append(remove, approve, cancel);
-  row.append(details, controls);
+  row.append(reviewContent, controls);
   card.append(row);
   return card;
 }
@@ -2450,6 +2493,229 @@ function currentWeekDates() {
     date.setDate(monday.getDate() + index);
     return localDateKey(date);
   });
+}
+
+const DAILY_TASKS = [
+  { id: "check-in", title: "Daily check-in", xp: 5 },
+  { id: "one-quiz", title: "Complete 1 quiz", xp: 5 },
+  { id: "three-quizzes", title: "Complete 3 quizzes", xp: 10 },
+  { id: "topic-quiz", title: "Generate 1 Instant Topic Quiz with AI", xp: 5 },
+  { id: "perfect-score", title: "Get a perfect score", xp: 10 },
+  { id: "favorite-practice", title: "Practice favorite questions", xp: 5 }
+];
+
+function dailyTasksKey() {
+  return user ? "scoreup-daily-tasks:" + user.id + ":" + localDateKey(new Date()) : "";
+}
+
+function readDailyTasks() {
+  const fresh = { completedQuizzes: 0, generatedTopicQuiz: false, perfectScore: false, favoritePractice: false, checkedIn: false, claimed: [] };
+  if (!user) return fresh;
+  try {
+    const saved = JSON.parse(localStorage.getItem(dailyTasksKey()) || "null");
+    if (!saved || typeof saved !== "object") return fresh;
+    return { ...fresh, ...saved, claimed: Array.isArray(saved.claimed) ? saved.claimed : [] };
+  } catch { return fresh; }
+}
+
+function saveDailyTasks(state) {
+  if (!user) return;
+  try { localStorage.setItem(dailyTasksKey(), JSON.stringify(state)); } catch { /* daily goals remain available for this visit */ }
+}
+
+function xpTotalKey() { return user ? "scoreup-total-xp:" + user.id : ""; }
+function xpByDayKey() { return user ? "scoreup-xp-by-day:" + user.id : ""; }
+
+function readXpByDay() {
+  if (!user) return {};
+  try {
+    const value = JSON.parse(localStorage.getItem(xpByDayKey()) || "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch { return {}; }
+}
+
+function totalXp() {
+  if (!user) return 0;
+  try { return Math.max(0, Number(localStorage.getItem(xpTotalKey())) || 0); } catch { return 0; }
+}
+
+function addXp(amount, refreshRewards = true) {
+  if (!user) return;
+  const earned = Math.max(0, Math.floor(Number(amount) || 0));
+  if (!earned) return;
+  try {
+    localStorage.setItem(xpTotalKey(), String(totalXp() + earned));
+    const days = readXpByDay();
+    const today = localDateKey(new Date());
+    days[today] = (Number(days[today]) || 0) + earned;
+    localStorage.setItem(xpByDayKey(), JSON.stringify(days));
+  } catch { /* XP remains visible for this visit if storage is unavailable */ }
+  renderWeeklyXpChart();
+  if (refreshRewards) refreshAchievementDisplay();
+}
+
+function initializeXpFromAchievements(definitions, previouslyEarned) {
+  if (!user) return;
+  try {
+    if (localStorage.getItem(xpTotalKey()) !== null) return;
+    const seed = definitions.reduce((sum, item) => sum + (previouslyEarned.has(item.title) && item.earned ? item.points : 0), 0);
+    localStorage.setItem(xpTotalKey(), String(seed));
+    if (seed) {
+      const days = readXpByDay();
+      const today = localDateKey(new Date());
+      days[today] = (Number(days[today]) || 0) + seed;
+      localStorage.setItem(xpByDayKey(), JSON.stringify(days));
+      renderWeeklyXpChart();
+    }
+  } catch { /* rewards still render if browser storage is unavailable */ }
+}
+
+function dailyTaskReady(id, state) {
+  if (id === "check-in") return state.checkedIn;
+  if (id === "one-quiz") return state.completedQuizzes >= 1;
+  if (id === "three-quizzes") return state.completedQuizzes >= 3;
+  if (id === "topic-quiz") return state.generatedTopicQuiz;
+  if (id === "perfect-score") return state.perfectScore;
+  if (id === "favorite-practice") return state.favoritePractice;
+  return false;
+}
+
+function dailyTaskProgressText(id, state) {
+  if (id === "check-in") return state.checkedIn ? "Checked in" : "Check in today";
+  if (id === "one-quiz") return Math.min(state.completedQuizzes, 1) + " / 1 quiz";
+  if (id === "three-quizzes") return Math.min(state.completedQuizzes, 3) + " / 3 quizzes";
+  if (id === "topic-quiz") return state.generatedTopicQuiz ? "Generated" : "Create a topic quiz";
+  if (id === "perfect-score") return state.perfectScore ? "Achieved" : "Get every answer right";
+  if (id === "favorite-practice") return state.favoritePractice ? "Completed" : "Finish a Favorites quiz";
+  return "";
+}
+
+function claimDailyTask(id) {
+  const task = DAILY_TASKS.find(item => item.id === id);
+  if (!task) return;
+  const state = readDailyTasks();
+  if (!dailyTaskReady(id, state) || state.claimed.includes(id)) return;
+  state.claimed.push(id);
+  saveDailyTasks(state);
+  addXp(task.xp);
+  toast("+" + task.xp + " XP claimed.");
+  renderDailyTasks();
+}
+
+function renderDailyTasks() {
+  if (!user) return;
+  const state = readDailyTasks();
+  const claimed = new Set(state.claimed);
+  const finishedCount = DAILY_TASKS.filter(task => claimed.has(task.id)).length;
+  const done = finishedCount === DAILY_TASKS.length;
+  byId("daily-task-progress").hidden = done;
+  byId("daily-task-count").hidden = done;
+  byId("daily-task-list").hidden = done;
+  byId("daily-task-complete").hidden = !done;
+  byId("daily-task-progress").max = DAILY_TASKS.length;
+  byId("daily-task-progress").value = finishedCount;
+  byId("daily-task-count").textContent = finishedCount + " / " + DAILY_TASKS.length + " claimed";
+  const host = byId("daily-task-list");
+  host.replaceChildren();
+  if (done) return;
+  for (const task of DAILY_TASKS) {
+    if (claimed.has(task.id)) continue;
+    const ready = dailyTaskReady(task.id, state);
+    const row = element("div", "", "daily-task-row" + (ready ? " is-ready" : ""));
+    const info = element("div", "", "daily-task-info");
+    info.append(element("strong", task.title), element("span", dailyTaskProgressText(task.id, state), "muted small"));
+    const claim = element("button", "Claim " + task.xp + " XP", "daily-task-claim");
+    claim.type = "button";
+    claim.disabled = !ready;
+    claim.addEventListener("click", () => claimDailyTask(task.id));
+    row.append(info, claim);
+    host.append(row);
+  }
+}
+
+function ensureDailyCheckIn() {
+  if (!user) return;
+  const state = readDailyTasks();
+  if (!state.checkedIn) {
+    state.checkedIn = true;
+    saveDailyTasks(state);
+  }
+}
+
+function recordCompletedQuiz(result, practicedFavorites) {
+  const state = readDailyTasks();
+  state.completedQuizzes++;
+  state.perfectScore = state.perfectScore || (Number(result.total) > 0 && Number(result.score) === Number(result.total));
+  state.favoritePractice = state.favoritePractice || Boolean(practicedFavorites);
+  saveDailyTasks(state);
+  addXp(10);
+  renderDailyTasks();
+}
+
+function markTopicQuizGenerated() {
+  const state = readDailyTasks();
+  state.generatedTopicQuiz = true;
+  saveDailyTasks(state);
+  renderDailyTasks();
+}
+
+function renderWeeklyXpChart() {
+  const host = byId("weekly-xp-chart");
+  if (!host || !user) return;
+  const days = currentWeekDates();
+  const xpByDay = readXpByDay();
+  const values = days.map(date => Math.max(0, Number(xpByDay[date]) || 0));
+  const maxValue = Math.max(10, ...values);
+  const maxScale = Math.ceil(maxValue / 10) * 10;
+  const top = 42;
+  const bottom = 184;
+  const left = 58;
+  const right = 672;
+  const step = (right - left) / 6;
+  const xPoints = values.map((_, index) => left + step * index);
+  const yPoints = values.map(value => bottom - (value / maxScale) * (bottom - top));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 700 230");
+  svg.setAttribute("class", "weekly-xp-svg");
+  svg.setAttribute("role", "group");
+  svg.setAttribute("aria-label", "Weekly XP earned. XP is vertical; Monday through Sunday is horizontal.");
+  const makeSvg = (tag, attrs, text) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  for (let index = 0; index < 4; index++) {
+    const y = top + (bottom - top) * index / 3;
+    const value = Math.round(maxScale * (3 - index) / 3);
+    svg.append(makeSvg("line", { x1: left, y1: y, x2: right, y2: y, class: "weekly-xp-gridline" }));
+    svg.append(makeSvg("text", { x: left - 10, y: y + 4, "text-anchor": "end", class: "weekly-xp-axis-label" }, String(value)));
+  }
+  svg.append(makeSvg("title", {}, "XP earned each day this week"));
+  const points = xPoints.map((x, index) => x + "," + yPoints[index]).join(" ");
+  svg.append(makeSvg("polyline", { points, class: "weekly-xp-line" }));
+  const letters = ["M", "T", "W", "T", "F", "S", "S"];
+  const tooltip = byId("weekly-xp-tooltip");
+  tooltip.hidden = true;
+  values.forEach((value, index) => {
+    const date = new Date(days[index] + "T12:00:00");
+    const label = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" }).format(date);
+    const circle = makeSvg("circle", { cx: xPoints[index], cy: yPoints[index], r: 5.5, class: "weekly-xp-point", tabindex: "0", role: "img", "aria-label": label + ": " + value + " XP earned" });
+    const showTooltip = () => {
+      tooltip.textContent = label + " · " + value + " XP";
+      const width = host.clientWidth;
+      const height = host.clientHeight;
+      tooltip.style.left = Math.max(62, Math.min(width - 62, xPoints[index] / 700 * width)) + "px";
+      tooltip.style.top = Math.max(30, yPoints[index] / 230 * height) + "px";
+      tooltip.hidden = false;
+    };
+    circle.addEventListener("pointerenter", showTooltip);
+    circle.addEventListener("pointerleave", () => { tooltip.hidden = true; });
+    circle.addEventListener("focus", showTooltip);
+    circle.addEventListener("blur", () => { tooltip.hidden = true; });
+    svg.append(circle, makeSvg("text", { x: xPoints[index], y: 218, "text-anchor": "middle", class: "weekly-xp-day" }, letters[index]));
+  });
+  host.replaceChildren(svg);
 }
 
 function recordStudyDay() {
@@ -2542,8 +2808,12 @@ function renderAchievementRewards(data) {
   const currentEarned = definitions.filter(item => item.earned).map(item => item.title);
   const newlyEarned = achievementsReady && hasPreviousEarned
     ? currentEarned.filter(title => !previousEarned.has(title)) : [];
+  initializeXpFromAchievements(definitions, hasPreviousEarned ? previousEarned : new Set(currentEarned));
   if (achievementsReady) saveProfileList(earnedKey, currentEarned);
-  const points = definitions.reduce((total, item) => total + (item.earned ? item.points : 0), 0);
+  const achievementXp = definitions.filter(item => newlyEarned.includes(item.title))
+    .reduce((total, item) => total + item.points, 0);
+  if (achievementXp) addXp(achievementXp, false);
+  const points = totalXp();
   byId("achievement-points").textContent = points;
   const host = byId("achievements");
   host.replaceChildren();
@@ -2661,35 +2931,9 @@ async function refreshProgress() {
   byId("metric-attempts").textContent = progress.attemptCount;
   byId("metric-accuracy").textContent = progress.accuracy === null ? "—" : progress.accuracy + "%";
   renderDailyStudyTime();
-  const heatmap = byId("heatmap");
-  const recommendations = byId("recommendations");
-  heatmap.replaceChildren();
-  recommendations.replaceChildren();
-
-  for (const topic of progress.topics) {
-    const level = topic.percent < 60 ? "low" : topic.percent < 80 ? "medium" : "high";
-    const tile = element("button", "", "heat-tile " + level);
-    tile.type = "button";
-    tile.setAttribute("aria-label", topic.name + ", " + topic.percent + " percent, "
-      + topic.attempts + " attempts. Select to view revision actions.");
-    tile.title = "View revision actions for " + topic.name;
-    tile.append(element("span", topic.name), element("strong", topic.percent + "%"),
-      element("small", topic.attempts + (topic.attempts === 1 ? " attempt" : " attempts")));
-    tile.addEventListener("click", () => focusTopicRecommendation(topic.name));
-    heatmap.append(tile);
-  }
-  for (const topic of progress.topics) {
-    const item = listItem(topic.name, [topic.recommendation]);
-    item.dataset.topic = topic.name;
-    item.append(action("Practice topic", () => practiceTopic(topic.name)));
-    item.append(action("Review mistakes", () => reviewTopicMistakes(topic.name)));
-    item.append(action("Schedule revision", () => scheduleTopicRevision(topic.name, topic.recommendation)));
-    recommendations.append(item);
-  }
-  if (!progress.topics.length) {
-    heatmap.append(element("p", "Results appear after your first quiz.", "muted"));
-    recommendations.append(element("p", "Complete a quiz to get a personalized revision plan.", "muted"));
-  }
+  renderDashboardSpotlight();
+  renderWeeklyXpChart();
+  renderDailyTasks();
   const focus = progress.topics[0];
   byId("focus-title").textContent = focus ? "Continue: " + focus.name : "Ready for your next exam?";
   byId("focus-copy").textContent = focus
@@ -2715,34 +2959,20 @@ async function refreshProgress() {
   renderAchievementRewards(progress);
 }
 
-function focusTopicRecommendation(topicName) {
-  const card = [...byId("recommendations").querySelectorAll(".list-item")]
-    .find(item => item.dataset.topic?.toLowerCase() === topicName.toLowerCase());
-  if (!card) return;
-  card.scrollIntoView({ behavior: "smooth", block: "center" });
-  card.classList.remove("is-highlighted");
-  void card.offsetWidth;
-  card.classList.add("is-highlighted");
-  card.querySelector("button")?.focus({ preventScroll: true });
-  window.setTimeout(() => card.classList.remove("is-highlighted"), 1800);
-}
-
-function reviewTopicMistakes(topicName) {
-  go("mistakes");
-  const count = allMistakeEntries().filter(entry => entry.topic.toLowerCase() === topicName.toLowerCase()).length;
-  const folder = topicFolderMap().get(topicName.toLowerCase()) || OTHERS_FOLDER;
-  mistakeFolderTopic.clear();
-  mistakeFolderTopic.set(folder, topicName);
-  renderMistakes();
-  if (count) {
-    for (const hostId of ["mistake-list", "mistake-topic-browser"]) {
-      const folderNode = [...byId(hostId).querySelectorAll("details[data-folder]")]
-        .find(node => node.dataset.folder === folder);
-      if (folderNode) folderNode.open = true;
-    }
-    window.setTimeout(() => byId("mistake-list").querySelector(".mistake-card")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
-  } else {
-    status("mistake-status", "No missed answers are saved for " + topicName + " yet. Try a short practice round instead.");
+function renderDashboardSpotlight() {
+  const host = byId("weakest-topics");
+  host.replaceChildren();
+  const weakest = (progress?.topics || []).filter(topic => Number(topic.percent) < 70)
+    .sort((a, b) => Number(a.percent) - Number(b.percent)).slice(0, 3);
+  if (!weakest.length) {
+    host.append(element("p", progress?.topics?.length ? "No topics below 70%. Keep it up!" : "Complete a quiz to find your focus areas.", "muted small"));
+    return;
+  }
+  for (const topic of weakest) {
+    const row = element("div", "", "weakest-topic-row");
+    row.append(element("strong", "Needs practice: " + topic.name + " (" + topic.percent + "%)"));
+    row.append(action("Practice Now", () => practiceTopic(topic.name), "button primary small-button"));
+    host.append(row);
   }
 }
 
@@ -2755,7 +2985,14 @@ function renderHistory() {
   /* Folder -> topic browser, the same shape as practice and the notebook. */
   renderHistoryTopicBrowser(attempts.filter(Boolean));
 
-  byId("history-list").replaceChildren();
+  const list = byId("history-list");
+  list.replaceChildren();
+  const activeTopic = [...historyFolderTopic.values()][0] || "";
+  if (activeTopic) {
+    const topicAttempts = attempts.filter(attempt => String(attempt?.topic || "").toLowerCase() === activeTopic.toLowerCase());
+    const latestAttempt = topicAttempts[topicAttempts.length - 1];
+    if (latestAttempt) list.append(attemptReviewCard(latestAttempt));
+  }
   status("history-status");
 }
 
@@ -2775,6 +3012,11 @@ function renderHistoryTopicBrowser(attempts) {
     const details = element("details", "", "folder-tree-node");
     details.dataset.folder = group.folder;
     details.open = previousOpen.has(group.folder) ? previousOpen.get(group.folder) : false;
+    details.addEventListener("toggle", () => {
+      if (details.open || !historyFolderTopic.has(group.folder)) return;
+      historyFolderTopic.clear();
+      renderHistory();
+    });
     const summary = element("summary", "", "folder-tree-summary");
     summary.append(element("span", group.folder, "folder-tree-name"));
     const topicsInGroup = [...new Set(group.items.map(entry => String(entry.topic || "").trim()).filter(Boolean))]
@@ -2786,15 +3028,9 @@ function renderHistoryTopicBrowser(attempts) {
       const selected = (historyFolderTopic.get(group.folder) || "").toLowerCase() === topic.toLowerCase();
       const chip = action(topic, () => setHistoryTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
       chip.dataset.topic = topic;
-      chip.setAttribute("aria-expanded", String(selected));
+      chip.setAttribute("aria-pressed", String(selected));
       styleTopicPill(chip, topic);
       body.append(chip);
-      if (selected) {
-        const topicAttempts = group.items.filter(entry => String(entry.topic || "").toLowerCase() === topic.toLowerCase())
-          .map(entry => entry.attempt).filter(Boolean);
-        const latestAttempt = topicAttempts[topicAttempts.length - 1];
-        if (latestAttempt) body.append(attemptReviewCard(latestAttempt));
-      }
     }
     details.append(body);
     tree.append(details);
@@ -2823,25 +3059,6 @@ function practiceTopic(topic) {
     status("practice-status", "There are no questions left for this topic.", true);
   }
   return Boolean(option);
-}
-
-/* Starts a calendar study event from a personalized weak-topic recommendation. */
-function scheduleTopicRevision(topic, recommendation) {
-  resetScheduleForm();
-  const form = byId("schedule-form");
-  const chosenDate = new Date(selectedCalendarDate + "T12:00:00");
-  calendarMonth = new Date(chosenDate.getFullYear(), chosenDate.getMonth(), 1);
-  go("schedule");
-  renderCalendar();
-  renderSelectedDay();
-  showScheduleForm();
-  form.elements.title.value = ("Revise " + topic).slice(0, 120);
-  form.elements.notes.value = String(recommendation || ("Review the material and practise questions for " + topic + ".")).slice(0, 500);
-  form.elements.type.value = "study";
-  form.elements.time.value = "18:00";
-  form.elements.reminder.value = "15";
-  status("schedule-status", "Revision session prepared. Choose a date and time, then add it to your calendar.");
-  form.elements.title.focus();
 }
 
 byId("quick-review").addEventListener("click", () => {
@@ -3130,6 +3347,7 @@ topicGenerateForm.addEventListener("submit", async event => {
     const store = byId("save-generated-quiz").checked;
     const query = new URLSearchParams({ topic, count, type, store: String(store), folder: store ? byId("generated-quiz-folder").value : "" });
     const result = await api("generate-slides?" + query, post(""));
+    if (Number(result.added) > 0) markTopicQuizGenerated();
     status("topic-generate-status", result.added + " questions ready.");
     toast(result.added + " questions generated for " + result.topic + ".");
     byId("generate-topic").value = "";
@@ -3172,7 +3390,7 @@ practiceForm.addEventListener("submit", async event => {
     const params = new URLSearchParams({ seconds, limit });
     topics.forEach(topic => params.append("topic", topic));
     const started = await api("practice", post(params));
-    quiz = { ...started, index: 0, end: Date.now() + started.seconds * 1000 };
+    quiz = { ...started, index: 0, end: Date.now() + started.seconds * 1000, favoritePractice: favorites };
     startStudyTimeTracking();
     byId("quiz-card").hidden = false;
     byId("review-mistakes").hidden = true;
@@ -3262,6 +3480,9 @@ function tick() {
 }
 
 byId("retry-finish").addEventListener("click", finishTimedQuiz);
+byId("review-mistakes").addEventListener("click", () => {
+  byId("quiz-card").hidden = true;
+});
 
 async function finishTimedQuiz() {
   if (!quiz || busy) return;
@@ -3350,7 +3571,7 @@ function resetQuiz() {
 }
 
 function showResult(result) {
-  stopStudyTimeTracking();
+  recordCompletedQuiz(result, Boolean(quiz?.favoritePractice));
   recordStudyDay();
   resetQuiz();
   byId("quiz-step").textContent = result.topic;
@@ -3362,7 +3583,7 @@ function showResult(result) {
   byId("review-mistakes").hidden = !hasMistakes;
   byId("quit-quiz").hidden = false;
   byId("quit-quiz").textContent = "Close";
-  toast("Quiz saved · " + result.score + "/" + result.total + " marks.");
+  toast("Quiz saved · " + result.score + "/" + result.total + " marks · +10 XP.");
   const streakCard = document.querySelector(".streak-metric");
   streakCard?.classList.remove("is-celebrating");
   void streakCard?.offsetWidth;
@@ -3384,7 +3605,6 @@ byId("next-question").addEventListener("click", () => {
 
 byId("quit-quiz").addEventListener("click", async () => {
   const id = quiz?.id;
-  stopStudyTimeTracking();
   resetQuiz();
   byId("quiz-card").hidden = true;
   status("practice-status");
