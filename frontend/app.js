@@ -10,6 +10,38 @@ const topicSelect = practiceForm.elements.topic;
 const selectedPracticeTopics = new Set();
 const materialInput = byId("material-input");
 const pages = [...document.querySelectorAll("[data-page]")];
+const workspace = byId("workspace");
+const sidebarToggle = byId("sidebar-toggle");
+const sidebar = document.querySelector(".sidebar");
+let sidebarPinnedOpen = true;
+function setSidebarCollapsed(collapsed, persist = true) {
+  workspace.classList.toggle("is-sidebar-collapsed", collapsed);
+  sidebarToggle.setAttribute("aria-pressed", String(collapsed));
+  sidebarToggle.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Minimize sidebar");
+  sidebarToggle.title = collapsed ? "Expand sidebar" : "Minimize sidebar";
+  if (persist) {
+    try { localStorage.setItem("scoreup-sidebar-collapsed", String(collapsed)); } catch { /* preference lasts for this visit */ }
+  }
+}
+try {
+  sidebarPinnedOpen = localStorage.getItem("scoreup-sidebar-collapsed") !== "true";
+  setSidebarCollapsed(!sidebarPinnedOpen, false);
+} catch { sidebarPinnedOpen = true; setSidebarCollapsed(false, false); }
+sidebar.addEventListener("pointerenter", () => {
+  if (!sidebarPinnedOpen) setSidebarCollapsed(false, false);
+});
+sidebar.addEventListener("pointerleave", () => {
+  if (!sidebarPinnedOpen) setSidebarCollapsed(true, false);
+});
+sidebarToggle.addEventListener("click", () => {
+  if (!sidebarPinnedOpen) {
+    sidebarPinnedOpen = true;
+    setSidebarCollapsed(false);
+  } else {
+    sidebarPinnedOpen = false;
+    setSidebarCollapsed(true);
+  }
+});
 let studySegmentStarted = 0;
 let studyTrackInterval = 0;
 let dailyStudyRefreshInterval = 0;
@@ -2296,6 +2328,11 @@ function renderMistakeTopicBrowser(entries) {
     const details = element("details", "", "folder-tree-node");
     details.dataset.folder = group.folder;
     details.open = previousOpen.has(group.folder) ? previousOpen.get(group.folder) : false;
+    details.addEventListener("toggle", () => {
+      if (details.open || !mistakeFolderTopic.has(group.folder)) return;
+      mistakeFolderTopic.clear();
+      renderMistakes();
+    });
     const summary = element("summary", "", "folder-tree-summary");
     summary.append(element("span", group.folder, "folder-tree-name"));
     const topicsInGroup = [...new Set(group.items.map(item => String(item.topic || "").trim()).filter(Boolean))]
@@ -2317,8 +2354,9 @@ function renderMistakeTopicBrowser(entries) {
 }
 
 function setMistakeTopic(folder, topic) {
+  const wasSelected = (mistakeFolderTopic.get(folder) || "").toLowerCase() === topic.toLowerCase();
   mistakeFolderTopic.clear();
-  if (topic) mistakeFolderTopic.set(folder, topic);
+  if (topic && !wasSelected) mistakeFolderTopic.set(folder, topic);
   renderMistakes();
   const browserNode = byId("mistake-topic-browser")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
   if (browserNode) browserNode.open = true;
