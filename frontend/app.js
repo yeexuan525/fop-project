@@ -10,6 +10,9 @@ const topicSelect = practiceForm.elements.topic;
 const selectedPracticeTopics = new Set();
 const materialInput = byId("material-input");
 const pages = [...document.querySelectorAll("[data-page]")];
+let studySegmentStarted = 0;
+let studyTrackInterval = 0;
+let dailyStudyRefreshInterval = 0;
 const MAX_UPLOAD = 10 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = ["pdf", "docx", "pptx", "txt", "png", "jpg", "jpeg", "webp"];
 const TIMER_CHOICES = [0, 900, 1800, 3600];
@@ -671,6 +674,8 @@ async function enterWorkspace(account) {
   try { preset = localStorage.getItem("scoreup-avatar-choice:" + user.id) || ""; } catch { /* use the saved photo */ }
   setAvatar(user.avatar, user.name, preset);
   byId("greeting").textContent = "Welcome, " + user.name;
+  renderDailyStudyTime();
+  if (!dailyStudyRefreshInterval) dailyStudyRefreshInterval = window.setInterval(renderDailyStudyTime, 30000);
   renderStudyStreak();
   byId("auth").hidden = true;
   byId("workspace").hidden = false;
@@ -700,6 +705,49 @@ function setAvatar(dataUrl, name = user?.name || "", preset = "") {
     avatar.classList.toggle("is-preset", Boolean(preset));
   }
 }
+
+function dailyStudyTimeKey() {
+  return "scoreup-study-seconds:" + user.id + ":" + localDateKey(new Date());
+}
+function renderDailyStudyTime() {
+  if (!user || !byId("metric-study-time")) return;
+  let seconds = 0;
+  try { seconds = Number(localStorage.getItem(dailyStudyTimeKey())) || 0; } catch { /* show this visit's saved total */ }
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  byId("metric-study-time").textContent = hours ? hours + "h " + (minutes % 60) + "m" : minutes + "m";
+}
+function saveStudyTimeSegment() {
+  if (!user || !studySegmentStarted) return;
+  const now = Date.now();
+  const seconds = Math.floor((now - studySegmentStarted) / 1000);
+  if (!seconds) return;
+  studySegmentStarted += seconds * 1000;
+  try {
+    const key = dailyStudyTimeKey();
+    const total = (Number(localStorage.getItem(key)) || 0) + seconds;
+    localStorage.setItem(key, String(total));
+  } catch { /* the visible metric still refreshes */ }
+  renderDailyStudyTime();
+}
+function startStudyTimeTracking() {
+  if (studySegmentStarted) return;
+  studySegmentStarted = Date.now();
+  if (!studyTrackInterval) studyTrackInterval = window.setInterval(saveStudyTimeSegment, 10000);
+}
+function stopStudyTimeTracking() {
+  saveStudyTimeSegment();
+  studySegmentStarted = 0;
+  window.clearInterval(studyTrackInterval);
+  studyTrackInterval = 0;
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (!studySegmentStarted) return;
+    saveStudyTimeSegment();
+    studySegmentStarted = 0;
+  } else if (quiz && !studySegmentStarted) startStudyTimeTracking();
+});
 
 const profileAvatarHover = byId("profile-avatar-hover");
 const profileAvatarTrigger = byId("profile-avatar-trigger");
@@ -1324,7 +1372,7 @@ function editScheduleEvent(item) {
   const eventType = String(item.type || "").trim();
   form.elements.type.value = eventType;
   const reminder = Number(item.reminderMinutes);
-  const presets = [0, 15, 60, 1440];
+  const presets = [0, 15, 60];
   form.elements.reminder.value = presets.includes(reminder) ? String(reminder) : "custom";
   setCustomAlarmFromOffset(item.time, reminder);
   syncScheduleReminder();
@@ -2285,6 +2333,7 @@ function attemptReviewCard(attempt) {
   const card = element("article", "", "attempt-card");
   const row = element("div", "", "attempt-card-row");
   const details = element("details", "", "attempt-review-details");
+  details.open = true;
   const summary = element("summary", "", "attempt-summary");
   summary.append(element("strong", attempt.topic),
     element("span", attempt.score + " / " + attempt.total + " correct", "attempt-score"),
@@ -2573,7 +2622,7 @@ async function refreshProgress() {
   };
   byId("metric-attempts").textContent = progress.attemptCount;
   byId("metric-accuracy").textContent = progress.accuracy === null ? "—" : progress.accuracy + "%";
-  byId("metric-topics").textContent = progress.topics.length;
+  renderDailyStudyTime();
   const heatmap = byId("heatmap");
   const recommendations = byId("recommendations");
   heatmap.replaceChildren();
@@ -2668,22 +2717,7 @@ function renderHistory() {
   /* Folder -> topic browser, the same shape as practice and the notebook. */
   renderHistoryTopicBrowser(attempts.filter(Boolean));
 
-  const list = byId("history-list");
-  list.replaceChildren();
-  const allVisible = attempts.filter(Boolean);
-  const activeTopic = [...historyFolderTopic.values()][0] || "";
-  const visible = activeTopic
-    ? allVisible.filter(entry => String(entry.topic || "").toLowerCase() === activeTopic.toLowerCase())
-    : [];
-  if (!allVisible.length || !visible.length) {
-    list.append(element("p", !allVisible.length ? "Your completed attempts will appear here."
-      : "Choose a folder, then a topic to review attempts.", "muted filter-empty"));
-    status("history-status");
-    return;
-  }
-
-  list.append(element("h3", activeTopic, "selected-topic-heading"));
-  for (const entry of visible) list.append(attemptReviewCard(entry));
+  byId("history-list").replaceChildren();
   status("history-status");
 }
 
@@ -2711,11 +2745,18 @@ function renderHistoryTopicBrowser(attempts) {
     details.append(summary);
     const body = element("div", "", "folder-tree-topics");
     for (const topic of topicsInGroup) {
+      const selected = (historyFolderTopic.get(group.folder) || "").toLowerCase() === topic.toLowerCase();
       const chip = action(topic, () => setHistoryTopic(group.folder, topic), "folder-tree-topic folder-topic-chip");
       chip.dataset.topic = topic;
-      chip.setAttribute("aria-pressed", String((historyFolderTopic.get(group.folder) || "").toLowerCase() === topic.toLowerCase()));
+      chip.setAttribute("aria-expanded", String(selected));
       styleTopicPill(chip, topic);
       body.append(chip);
+      if (selected) {
+        const topicAttempts = group.items.filter(entry => String(entry.topic || "").toLowerCase() === topic.toLowerCase())
+          .map(entry => entry.attempt).filter(Boolean);
+        const latestAttempt = topicAttempts[topicAttempts.length - 1];
+        if (latestAttempt) body.append(attemptReviewCard(latestAttempt));
+      }
     }
     details.append(body);
     tree.append(details);
@@ -2724,8 +2765,9 @@ function renderHistoryTopicBrowser(attempts) {
 }
 
 function setHistoryTopic(folder, topic) {
+  const wasSelected = (historyFolderTopic.get(folder) || "").toLowerCase() === topic.toLowerCase();
   historyFolderTopic.clear();
-  if (topic) historyFolderTopic.set(folder, topic);
+  if (topic && !wasSelected) historyFolderTopic.set(folder, topic);
   renderHistory();
   const browserNode = byId("history-topic-browser")?.querySelector('details[data-folder="' + CSS.escape(folder) + '"]');
   if (browserNode) browserNode.open = true;
@@ -3093,6 +3135,7 @@ practiceForm.addEventListener("submit", async event => {
     topics.forEach(topic => params.append("topic", topic));
     const started = await api("practice", post(params));
     quiz = { ...started, index: 0, end: Date.now() + started.seconds * 1000 };
+    startStudyTimeTracking();
     byId("quiz-card").hidden = false;
     byId("review-mistakes").hidden = true;
     byId("quit-quiz").hidden = false;
@@ -3269,6 +3312,7 @@ function resetQuiz() {
 }
 
 function showResult(result) {
+  stopStudyTimeTracking();
   recordStudyDay();
   resetQuiz();
   byId("quiz-step").textContent = result.topic;
@@ -3302,6 +3346,7 @@ byId("next-question").addEventListener("click", () => {
 
 byId("quit-quiz").addEventListener("click", async () => {
   const id = quiz?.id;
+  stopStudyTimeTracking();
   resetQuiz();
   byId("quiz-card").hidden = true;
   status("practice-status");

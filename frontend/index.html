@@ -87,14 +87,14 @@
     <aside class="sidebar">
       <div class="brand"><span class="brand-symbol" aria-hidden="true">✦</span> SCOREUP</div>
       <nav aria-label="Study workspace">
-        <a href="#dashboard" data-page="dashboard"><span aria-hidden="true">▦</span> Overview</a>
-        <a href="#schedule" data-page="schedule"><span aria-hidden="true">▦</span> Calendar</a>
-        <a href="#materials" data-page="materials"><span aria-hidden="true">▤</span> Materials</a>
-        <a href="#practice" data-page="practice"><span aria-hidden="true">▷</span> Practice</a>
-        <a href="#history" data-page="history"><span aria-hidden="true">◷</span> History</a>
-        <a href="#mistakes" data-page="mistakes"><span aria-hidden="true">▣</span> Mistake notebook</a>
-        <a href="#tutor" data-page="tutor" id="tutor-link"><span aria-hidden="true">✧</span> AI tutor</a>
-        <a href="#favorites" data-page="favorites"><span aria-hidden="true">☆</span> Favorites</a>
+        <a href="#dashboard" data-page="dashboard" title="Your progress and next study steps"><span aria-hidden="true">▦</span> Overview</a>
+        <a href="#schedule" data-page="schedule" title="Plan study sessions and reminders"><span aria-hidden="true">▦</span> Calendar</a>
+        <a href="#materials" data-page="materials" title="Organize folders and learning materials"><span aria-hidden="true">▤</span> Materials</a>
+        <a href="#practice" data-page="practice" title="Take quizzes from your topics"><span aria-hidden="true">▷</span> Practice</a>
+        <a href="#history" data-page="history" title="Review quiz scores and answers"><span aria-hidden="true">◷</span> History</a>
+        <a href="#mistakes" data-page="mistakes" title="Review questions you missed"><span aria-hidden="true">▣</span> Mistake notebook</a>
+        <a href="#tutor" data-page="tutor" id="tutor-link" title="Ask questions and revisit chats"><span aria-hidden="true">✧</span> AI tutor</a>
+        <a href="#favorites" data-page="favorites" title="Review saved questions"><span aria-hidden="true">☆</span> Favorites</a>
       </nav>
       <div class="sidebar-foot">
         <button id="open-profile" class="profile profile-open" type="button" data-page="profile" aria-label="Open your profile">
@@ -121,7 +121,7 @@
         <div class="metrics">
           <article class="card metric"><span>Completed quizzes</span><strong id="metric-attempts">0</strong></article>
           <article class="card metric"><span>Marks earned</span><strong id="metric-accuracy">—</strong></article>
-          <article class="card metric"><span>Topics practiced</span><strong id="metric-topics">0</strong></article>
+          <article class="card metric"><span>Study time today</span><strong id="metric-study-time">0m</strong></article>
           <article class="card metric streak-metric">
             <div class="streak-title"><span>Learning streak</span><span class="streak-total" aria-label="Total study days"><span aria-hidden="true">🔥</span><strong id="streak-days">0</strong><span>days</span></span></div>
             <strong id="metric-streak" class="streak-message">Glowing</strong>
@@ -197,7 +197,7 @@
                       <input id="schedule-custom-alarm-time" type="time" value="09:00" step="60" required aria-label="Reminder time" aria-controls="schedule-reminder-options">
                       <button type="button" id="schedule-reminder-toggle" class="schedule-type-toggle" aria-label="Choose reminder time" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
                       <span id="schedule-reminder-options" class="schedule-type-options" role="listbox" aria-label="Reminder options" hidden>
-                        <button type="button" role="option" data-reminder="0">At event time</button><button type="button" role="option" data-reminder="15">15 minutes before</button><button type="button" role="option" data-reminder="60">1 hour before</button><button type="button" role="option" data-reminder="1440">1 day before</button><button type="button" role="option" data-reminder="custom">Choose a time</button>
+                        <button type="button" role="option" data-reminder="0">At event time</button><button type="button" role="option" data-reminder="15">15 minutes before</button><button type="button" role="option" data-reminder="60">1 hour before</button>
                       </span>
                     </span>
                     <select name="reminder" id="schedule-reminder-value" class="visually-hidden" aria-hidden="true" tabindex="-1"><option value="0">At event time</option><option value="15">15 minutes before</option><option value="60">1 hour before</option><option value="1440">1 day before</option><option value="custom">Choose a time</option></select>
