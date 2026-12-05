@@ -405,6 +405,7 @@ document.querySelectorAll("[data-auth]").forEach(button => {
     byId("pw-hint").hidden = !signup;
     byId("auth-title").textContent = signup ? "Create your account" : "Welcome back";
     byId("auth-description").textContent = signup ? "Set up your study workspace in a few seconds." : "Sign in to your study workspace.";
+    byId("auth-description").hidden = false;
     byId("auth-submit").querySelector(".button-label").textContent = signup ? "Create account" : "Sign in";
     byId("forgot-password").hidden = signup;
     byId("reset-form").hidden = true;
@@ -428,13 +429,13 @@ document.querySelectorAll("[data-password-toggle]").forEach(button => {
 
 byId("forgot-password").addEventListener("click", () => {
   document.querySelector(".auth-content").classList.add("is-resetting");
+  byId("auth-description").hidden = true;
   authForm.hidden = true;
   byId("reset-form").hidden = false;
   byId("reset-email-step").hidden = false;
   byId("reset-code-step").hidden = true;
   byId("reset-form").elements.email.value = authForm.elements.id.value.trim();
   byId("auth-title").textContent = "Reset your password";
-  byId("auth-description").textContent = "Recover access to your account.";
   byId("reset-form").elements.email.focus();
 });
 
@@ -564,6 +565,7 @@ byId("reset-form").addEventListener("submit", async event => {
     byId("reset-form").hidden = true;
     document.querySelector(".auth-content").classList.remove("is-resetting");
     authForm.hidden = false;
+    byId("auth-description").hidden = false;
     byId("auth-title").textContent = "Password updated";
     byId("auth-description").textContent = "Sign in with your new password.";
     status("auth-status");
@@ -662,7 +664,8 @@ async function enterWorkspace(account) {
   byId("profile-name").textContent = user.name;
   byId("profile-display-name").textContent = user.name;
   byId("profile-nickname").value = user.name;
-  byId("profile-username").textContent = "Username · " + user.id.split("@")[0];
+  byId("profile-username").textContent = "Username · " + (user.username || user.id.split("@")[0]);
+  byId("profile-username-input").value = user.username || user.id.split("@")[0];
   byId("profile-email").textContent = "Email · " + user.id;
   let preset = "";
   try { preset = localStorage.getItem("scoreup-avatar-choice:" + user.id) || ""; } catch { /* use the saved photo */ }
@@ -689,7 +692,7 @@ async function enterWorkspace(account) {
 
 /** Applies a saved photo, ready-made emoji, or initial to the profile avatars. */
 function setAvatar(dataUrl, name = user?.name || "", preset = "") {
-  for (const avatar of [byId("avatar"), byId("profile-avatar-preview")]) {
+  for (const avatar of [byId("avatar"), byId("profile-avatar-preview"), byId("profile-avatar-popover-image")]) {
     const photo = Boolean(dataUrl) && !preset;
     avatar.textContent = photo ? "" : (preset || Array.from(name.trim())[0]?.toUpperCase() || "?");
     avatar.style.backgroundImage = photo ? "url(\"" + dataUrl + "\")" : "";
@@ -697,6 +700,21 @@ function setAvatar(dataUrl, name = user?.name || "", preset = "") {
     avatar.classList.toggle("is-preset", Boolean(preset));
   }
 }
+
+const profileAvatarHover = byId("profile-avatar-hover");
+const profileAvatarTrigger = byId("profile-avatar-trigger");
+const profileAvatarPopover = byId("profile-avatar-popover");
+function showProfileAvatarPopover(show) {
+  profileAvatarPopover.hidden = !show;
+  profileAvatarTrigger.setAttribute("aria-expanded", String(show));
+}
+profileAvatarHover.addEventListener("pointerenter", () => showProfileAvatarPopover(true));
+profileAvatarHover.addEventListener("pointerleave", () => showProfileAvatarPopover(false));
+profileAvatarHover.addEventListener("focusin", () => showProfileAvatarPopover(true));
+profileAvatarHover.addEventListener("focusout", event => {
+  if (!profileAvatarHover.contains(event.relatedTarget)) showProfileAvatarPopover(false);
+});
+profileAvatarTrigger.addEventListener("click", () => showProfileAvatarPopover(true));
 
 byId("signout").addEventListener("click", async () => {
   try {
@@ -738,13 +756,34 @@ byId("profile-name-form").addEventListener("submit", async event => {
     byId("profile-name").textContent = user.name;
     byId("greeting").textContent = "Welcome, " + user.name;
     byId("profile-display-name").textContent = user.name;
-    byId("profile-username").textContent = "Username · " + user.id.split("@")[0];
+    byId("profile-username").textContent = "Username · " + (user.username || user.id.split("@")[0]);
+    byId("profile-username-input").value = user.username || user.id.split("@")[0];
     byId("profile-email").textContent = "Email · " + user.id;
     let preset = "";
     try { preset = localStorage.getItem("scoreup-avatar-choice:" + user.id) || ""; } catch { /* use the saved photo */ }
     setAvatar(user.avatar, user.name, preset);
     status("profile-name-status", "Nickname saved.");
   } catch (error) { status("profile-name-status", error.message, true); }
+});
+
+byId("profile-username-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = byId("profile-username-input");
+  const username = input.value.trim();
+  if (!/^[A-Za-z0-9._-]{3,30}$/.test(username)) {
+    status("profile-username-status", "Use 3–30 letters, numbers, dots, underscores, or hyphens.", true);
+    input.focus();
+    return;
+  }
+  const button = event.currentTarget.querySelector("button.primary");
+  setSubmitBusy(button, true, "Saving…");
+  try {
+    user = await api("profile-username", post(new URLSearchParams({ username })));
+    byId("profile-username").textContent = "Username · " + user.username;
+    input.value = user.username;
+    status("profile-username-status", "Username saved.");
+  } catch (error) { status("profile-username-status", error.message, true); }
+  finally { setSubmitBusy(button, false); }
 });
 
 byId("about-student-tutor").addEventListener("click", () => byId("about-scoreup-dialog").showModal());
@@ -1241,10 +1280,10 @@ function showScheduleForm() {
 }
 
 function syncScheduleReminder() {
-  const custom = byId("schedule-form").elements.reminder.value === "custom";
-  byId("schedule-custom-reminder-wrap").hidden = !custom;
-  byId("schedule-custom-alarm-time").required = custom;
-  if (!custom) byId("schedule-custom-alarm-time").value = "09:00";
+  const form = byId("schedule-form");
+  const reminder = form.elements.reminder.value;
+  byId("schedule-custom-alarm-time").required = true;
+  if (reminder !== "custom") setCustomAlarmFromOffset(form.elements.time.value, Number(reminder));
 }
 
 function setCustomAlarmFromOffset(eventTime, reminderMinutes) {
@@ -1304,6 +1343,8 @@ function resetScheduleForm() {
   form.elements.time.value = "09:00";
   byId("schedule-type-options").hidden = true;
   byId("schedule-type-toggle").setAttribute("aria-expanded", "false");
+  byId("schedule-reminder-options").hidden = true;
+  byId("schedule-reminder-toggle").setAttribute("aria-expanded", "false");
   byId("schedule-form-title").textContent = "Add";
   byId("schedule-save").textContent = "Add to calendar";
   syncScheduleReminder();
@@ -1337,8 +1378,14 @@ byId("calendar-previous").addEventListener("click", () => { calendarMonth.setMon
 byId("calendar-next").addEventListener("click", () => { calendarMonth.setMonth(calendarMonth.getMonth() + 1); renderCalendar(); });
 byId("calendar-month-select").addEventListener("change", changeCalendarMonthYear);
 byId("calendar-year-select").addEventListener("change", changeCalendarMonthYear);
-byId("schedule-form").elements.reminder.addEventListener("change", syncScheduleReminder);
+byId("schedule-form").elements.time.addEventListener("input", syncScheduleReminder);
+byId("schedule-form").elements.time.addEventListener("change", syncScheduleReminder);
+byId("schedule-custom-alarm-time").addEventListener("input", () => {
+  byId("schedule-form").elements.reminder.value = "custom";
+});
 byId("schedule-type-toggle").addEventListener("click", () => {
+  byId("schedule-reminder-options").hidden = true;
+  byId("schedule-reminder-toggle").setAttribute("aria-expanded", "false");
   const options = byId("schedule-type-options");
   options.hidden = !options.hidden;
   byId("schedule-type-toggle").setAttribute("aria-expanded", String(!options.hidden));
@@ -1351,10 +1398,35 @@ byId("schedule-type-options").addEventListener("click", event => {
   byId("schedule-type-toggle").setAttribute("aria-expanded", "false");
   byId("schedule-form").elements.type.focus();
 });
-document.addEventListener("click", event => {
-  if (event.target.closest(".schedule-type-control")) return;
+byId("schedule-reminder-toggle").addEventListener("click", () => {
   byId("schedule-type-options").hidden = true;
   byId("schedule-type-toggle").setAttribute("aria-expanded", "false");
+  const options = byId("schedule-reminder-options");
+  options.hidden = !options.hidden;
+  byId("schedule-reminder-toggle").setAttribute("aria-expanded", String(!options.hidden));
+  byId("schedule-custom-alarm-time").setAttribute("aria-expanded", String(!options.hidden));
+});
+byId("schedule-reminder-options").addEventListener("click", event => {
+  const choice = event.target.closest("[data-reminder]");
+  if (!choice) return;
+  const form = byId("schedule-form");
+  form.elements.reminder.value = choice.dataset.reminder;
+  if (choice.dataset.reminder !== "custom") syncScheduleReminder();
+  byId("schedule-reminder-options").hidden = true;
+  byId("schedule-reminder-toggle").setAttribute("aria-expanded", "false");
+  byId("schedule-custom-alarm-time").setAttribute("aria-expanded", "false");
+  byId("schedule-custom-alarm-time").focus();
+});
+document.addEventListener("click", event => {
+  if (!event.target.closest("#schedule-type-toggle, #schedule-type-options")) {
+    byId("schedule-type-options").hidden = true;
+    byId("schedule-type-toggle").setAttribute("aria-expanded", "false");
+  }
+  if (!event.target.closest("#schedule-reminder-toggle, #schedule-reminder-options")) {
+    byId("schedule-reminder-options").hidden = true;
+    byId("schedule-reminder-toggle").setAttribute("aria-expanded", "false");
+    byId("schedule-custom-alarm-time").setAttribute("aria-expanded", "false");
+  }
 });
 byId("calendar-today").addEventListener("click", () => {
   selectedCalendarDate = localDateKey(new Date()); calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);

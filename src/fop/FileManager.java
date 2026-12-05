@@ -36,7 +36,8 @@ public class FileManager {
                 if (line.isEmpty()) continue;
                 String[] parts = line.split("\\|", -1);
                 if (parts.length >= 3) {
-                    manager.addLoadedUser(new User(parts[0], parts[1], parts[2]));
+                    String username = parts.length >= 4 ? parts[3] : null;
+                    manager.addLoadedUser(new User(parts[0], parts[1], parts[2], username));
                 }
             }
         } catch (Exception e) {

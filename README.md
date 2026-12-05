@@ -31,7 +31,7 @@ The app retains the generated questions in the shared question bank. Uploaded fi
 
 ## Data files
 
-- `users.txt` stores account ID, display name, and the stored password representation.
+- `users.txt` stores account email, nickname, password representation, and username. Older three-field records still load with the email prefix as their initial username.
 - `questions.txt` stores the existing pipe-delimited multiple-choice and fill-in-the-blank records.
 - `results.txt` stores the existing attempt ID, account, topic, score, and available marks. New attempts may append Base64 fields for the question, submitted answer, and expected answer of each mistake. Older attempts contribute to the heatmap and history.
 - `favorites.txt` stores one `userId|questionId` pair per saved question.
@@ -50,7 +50,7 @@ Open this folder in NetBeans as an existing Java with Ant project. The included 
 
 ## Text file formats
 
-- users.txt: userId|name|password. New accounts store a salted password hash. Existing password records still load.
+- users.txt: userId|name|password|username. Older three-field records still load with their email prefix as the initial username. New accounts store a salted password hash.
 - questions.txt: MCQ|id|topic|prompt|optionA|optionB|optionC|optionD|correctLetter, or FILL|id|topic|prompt|answer.
 - results.txt: attemptId|userId|topic|score|totalMarks followed by groups of Base64(prompt)|Base64(answer)|Base64(expectedAnswer) for each mistake. Old five-field records still load.
 - study_report.txt: exported personal progress report.

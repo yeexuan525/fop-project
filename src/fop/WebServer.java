@@ -1120,6 +1120,7 @@ public class WebServer {
                     json(exchange, userJson(session.user));
                 }
                 case "profile-name" -> updateProfileName(exchange, session);
+                case "profile-username" -> updateProfileUsername(exchange, session);
                 case "logout" -> {
                     for (int i = 0; i < sessionCount; i++) {
                         if (sessions[i] == session) removeSession(i);
@@ -1289,6 +1290,7 @@ public class WebServer {
 
     private static String userJson(User user) {
         return "{\"id\":" + quote(user.getUserId()) + ",\"name\":" + quote(user.getName())
+                + ",\"username\":" + quote(user.getUsername())
                 + ",\"avatar\":" + quote(AVATARS.getDataUrl(user.getUserId())) + "}";
     }
 
@@ -1299,6 +1301,20 @@ public class WebServer {
             throw new InvalidQuizInputException("Use a nickname of 1–100 characters.");
         }
         User previous = MANAGER.replaceName(session.user.getUserId(), name);
+        session.user = MANAGER.findUser(previous.getUserId());
+        try { FILES.writeUsers(MANAGER); }
+        catch (IOException e) {
+            MANAGER.restoreUser(previous);
+            session.user = previous;
+            throw e;
+        }
+        json(exchange, userJson(session.user));
+    }
+
+    private static synchronized void updateProfileUsername(HttpExchange exchange, Session session)
+            throws IOException, InvalidQuizInputException {
+        String username = getParam(readText(exchange, 2048), "username").strip();
+        User previous = MANAGER.replaceUsername(session.user.getUserId(), username);
         session.user = MANAGER.findUser(previous.getUserId());
         try { FILES.writeUsers(MANAGER); }
         catch (IOException e) {

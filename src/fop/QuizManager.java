@@ -74,7 +74,7 @@ public class QuizManager {
         throw new InvalidQuizInputException("User ID not found. Please Sign Up first.");
     }
 
-    /** Lets learners sign in with the username before @ as well as their full email. */
+    /** Lets learners sign in with their saved username or full email. */
     public User findLoginUser(String identifier) throws InvalidQuizInputException {
         if (identifier == null || identifier.isBlank()) return null;
         String value = identifier.trim();
@@ -82,14 +82,12 @@ public class QuizManager {
         if (exact != null || value.contains("@")) return exact;
         User match = null;
         for (int i = 0; i < userCount; i++) {
-            String accountId = users[i].getUserId();
-            int at = accountId.indexOf('@');
-            String username = at < 0 ? accountId : accountId.substring(0, at);
-            if (!username.equalsIgnoreCase(value)) continue;
-            if (match != null && !match.getUserId().equalsIgnoreCase(accountId)) {
+            User candidate = users[i];
+            if (!candidate.getUsername().equalsIgnoreCase(value)) continue;
+            if (match != null && !match.getUserId().equalsIgnoreCase(candidate.getUserId())) {
                 throw new InvalidQuizInputException("That username matches more than one account. Use your email address.");
             }
-            match = users[i];
+            match = candidate;
         }
         return match;
     }
@@ -106,7 +104,7 @@ public class QuizManager {
         for (int i = 0; i < userCount; i++) {
             if (users[i].getUserId().equalsIgnoreCase(userId.trim())) {
                 User previous = users[i];
-                users[i] = User.register(previous.getUserId(), previous.getName(), password);
+                users[i] = User.register(previous.getUserId(), previous.getName(), password, previous.getUsername());
                 return previous;
             }
         }
@@ -117,11 +115,29 @@ public class QuizManager {
         for (int i = 0; i < userCount; i++) {
             if (users[i].getUserId().equalsIgnoreCase(userId.trim())) {
                 User previous = users[i];
-                users[i] = new User(previous.getUserId(), name, previous.getPassword());
+                users[i] = new User(previous.getUserId(), name, previous.getPassword(), previous.getUsername());
                 return previous;
             }
         }
         throw new InvalidQuizInputException("Account not found.");
+    }
+
+    User replaceUsername(String userId, String username) throws InvalidQuizInputException {
+        String clean = username == null ? "" : username.trim();
+        if (!clean.matches("[A-Za-z0-9._-]{3,30}")) {
+            throw new InvalidQuizInputException("Use 3–30 letters, numbers, dots, underscores, or hyphens for your username.");
+        }
+        int target = -1;
+        for (int i = 0; i < userCount; i++) {
+            if (users[i].getUserId().equalsIgnoreCase(userId.trim())) target = i;
+            else if (users[i].getUsername().equalsIgnoreCase(clean)) {
+                throw new InvalidQuizInputException("That username is already in use.");
+            }
+        }
+        if (target < 0) throw new InvalidQuizInputException("Account not found.");
+        User previous = users[target];
+        users[target] = new User(previous.getUserId(), previous.getName(), previous.getPassword(), clean);
+        return previous;
     }
 
     void restoreUser(User previous) {

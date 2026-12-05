@@ -870,9 +870,11 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 .streak-day.is-active { color: #17613b; background: linear-gradient(160deg, #e0fae9, #a5e9ba); box-shadow: inset 0 0 0 1px #45b97666, 0 2px 8px #49be7940; }
 .streak-day.is-today:not(.is-active) { color: var(--blue-ink); box-shadow: inset 0 0 0 1px var(--blue); }
 
-.calendar-month-title { display: flex; align-items: center; justify-content: center; gap: .15rem; }
-.calendar-month-title label { min-width: 0; }
-.calendar-month-title select { width: auto; max-width: min(45vw, 190px); padding: .3rem .38rem; border-color: transparent; background: transparent; font-size: clamp(.84rem, 1.25vw, 1.05rem); font-weight: 720; }
+.calendar-month-title { display: flex; align-items: center; justify-content: center; gap: .55rem; min-width: 0; }
+.calendar-month-title label { flex: 0 0 auto; min-width: 0; }
+.calendar-month-title select { box-sizing: border-box; max-width: 100%; padding: .3rem 1.6rem .3rem .5rem; border-color: transparent; background: transparent; font-size: clamp(.8rem, 1.1vw, .98rem); font-weight: 720; cursor: pointer; }
+#calendar-month-select { width: 10.2rem; }
+#calendar-year-select { width: 6.2rem; }
 .calendar-month-title select:focus-visible { border-color: var(--blue); background: var(--card); }
 .calendar-dialog { width: min(560px, calc(100% - 2rem)); max-height: min(84vh, 760px); margin: auto; padding: 0; overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: 0 24px 80px #19164159; }
 .calendar-dialog::backdrop { background: #191641a6; backdrop-filter: blur(4px); }
@@ -895,12 +897,12 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 .schedule-type-options button { width: 100%; padding: .55rem .7rem; border: 0; border-radius: 7px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
 .schedule-type-options button:hover, .schedule-type-options button:focus-visible { background: var(--blue-soft); color: var(--blue-ink); }
 .schedule-type-toggle { line-height: 1; }
-.alarm-picker { grid-column: 2; grid-row: 2; display: grid; align-content: start; gap: .25rem; width: 100%; max-width: 100%; min-width: 0; margin: 0; padding: .5rem; border: 1px solid #8bc5ff; border-radius: 12px; background: linear-gradient(145deg, color-mix(in srgb, #e4f3ff 60%, var(--card)), var(--soft)); box-shadow: inset 0 1px 0 #ffffff75, 0 4px 12px #1d27520d; }
-.alarm-picker legend { padding: 0 .25rem; font-size: .78rem; font-weight: 750; color: var(--blue-ink); }
-.alarm-picker label { display: grid; gap: .25rem; min-width: 0; font-size: .72rem; }
-.alarm-picker input[type="time"] { border-color: #8bc5ff; background: var(--card); }
-.alarm-picker select { min-width: 0; }
-.alarm-picker[hidden] { display: none; }
+.schedule-reminder-control > input[type="time"] { padding-right: 2.8rem; font-variant-numeric: tabular-nums; }
+.schedule-reminder-control > input[type="time"]::-webkit-calendar-picker-indicator { margin-right: 2rem; cursor: pointer; }
+#schedule-reminder-options { max-height: 13rem; overflow-y: auto; }
+#practice-form .form-grid { align-items: start; column-gap: .75rem; row-gap: .55rem; }
+#practice-form #custom-time-wrap { align-self: start; gap: .35rem; margin: 0; }
+#practice-form #custom-time-wrap input { margin: 0; }
 .calendar-day { cursor: pointer; }
 .calendar-day:focus-visible { position: relative; z-index: 1; outline: 3px solid var(--blue); outline-offset: -3px; }
 
@@ -909,7 +911,6 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   .calendar-toolbar h2 { flex: 1 0 100%; order: -1; }
   #schedule-selected-date { font-size: 1rem; }
   .calendar-dialog #schedule-form .form-grid { grid-template-columns: minmax(0,1fr); }
-  .calendar-dialog #schedule-form .alarm-picker { grid-column: 1; grid-row: auto; }
 }
 @media (max-width: 480px) {
   .calendar-dialog { width: calc(100% - 1rem); max-height: 90vh; }
@@ -1327,6 +1328,8 @@ progress { width: 100%; margin: .6rem 0 .9rem; accent-color: var(--blue); height
 .chat-history-item { gap: .15rem .45rem; padding: .4rem; }
 .chat-history-open { width: 100%; padding: .3rem; }
 .chat-history-open strong, .chat-history-open span { justify-self: start; min-width: 0; text-align: left; }
+.chat-history-dialog .chat-history-item .chat-history-open { width: 100%; margin: 0; justify-self: stretch; justify-items: start; align-content: center; text-align: left !important; }
+.chat-history-dialog .chat-history-item .chat-history-open > * { display: block; width: 100%; justify-self: stretch; text-align: left !important; }
 .chat-history-open strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-history-open span { font-weight: 450; }
 .chat-history-delete { min-height: 38px; color: var(--danger); }
@@ -1628,8 +1631,16 @@ button, .button { min-height: 40px; padding: .45rem .8rem; }
 .profile-avatar-area > div:last-child { display: grid; gap: .15rem; min-width: 0; }
 .profile-avatar-area strong { font-size: 1.25rem; }
 .profile-avatar-area .muted { overflow-wrap: anywhere; }
-.profile-name-form { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: .7rem; }
-.profile-name-form .status { grid-column: 1 / -1; }
+.profile-avatar-hover { position: relative; z-index: 1; flex: 0 0 auto; }
+.profile-avatar-trigger { display: block; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: zoom-in; }
+.profile-avatar-trigger:hover .avatar { transform: scale(1.035); }
+.profile-avatar-popover { position: absolute; z-index: 40; top: calc(100% + .55rem); left: 0; display: grid; justify-items: center; gap: .8rem; width: 14rem; padding: 1rem; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: var(--shadow); }
+.profile-avatar-popover[hidden] { display: none; }
+.profile-avatar-popover-image { width: 10rem; height: 10rem; flex-basis: 10rem; font-size: 3.2rem; }
+.profile-avatar-popover .profile-upload-button { justify-self: stretch; justify-content: center; }
+.profile-name-form, .profile-username-form { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: .7rem; }
+.profile-name-form .status, .profile-username-form .status { grid-column: 1 / -1; margin: 0; }
+.profile-username-form .field-hint { grid-column: 1 / -1; margin: -.35rem 0 0; font-size: .76rem; }
 .profile-avatar-tools { display: grid; gap: .7rem; }
 .profile-avatar-tools h2 { margin: 0; }
 .profile-upload-button { position: relative; width: fit-content; cursor: pointer; }
@@ -1699,10 +1710,8 @@ button, .button { min-height: 40px; padding: .45rem .8rem; }
   .youtube-controls { grid-template-columns: minmax(0,1fr); }
   .youtube-controls > button { grid-column: 1; }
   .youtube-results { grid-template-columns: minmax(0,1fr); }
-  .alarm-picker { width: 100%; }
-  .alarm-picker label { min-width: 0; flex: 1; }
-  .profile-name-form { grid-template-columns: 1fr; }
-  .profile-name-form .status { grid-column: auto; }
+  .profile-name-form, .profile-username-form { grid-template-columns: 1fr; }
+  .profile-name-form .status, .profile-username-form .status { grid-column: auto; }
   .material-topic-row { gap: .3rem; }
   .material-question-count { font-size: .69rem; }
 }

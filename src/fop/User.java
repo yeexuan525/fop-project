@@ -15,26 +15,44 @@ public class User {
     private final String userId;
     private final String name;
     private final String password;
+    private final String username;
 
     public User(String userId, String name, String storedPassword) {
+        this(userId, name, storedPassword, defaultUsername(userId));
+    }
+
+    public User(String userId, String name, String storedPassword, String username) {
         this.userId = userId;
         this.name = name;
         this.password = storedPassword;
+        this.username = username == null || username.isBlank() ? defaultUsername(userId) : username.trim();
     }
 
     /** Creates an account with a salted password hash for persistent storage. */
     static User register(String userId, String name, String password) {
+        return register(userId, name, password, defaultUsername(userId));
+    }
+
+    static User register(String userId, String name, String password, String username) {
         byte[] salt = new byte[16];
         RANDOM.nextBytes(salt);
         Base64.Encoder encoder = Base64.getEncoder();
         String stored = HASH_PREFIX + encoder.encodeToString(salt) + "$"
                 + encoder.encodeToString(derive(password, salt));
-        return new User(userId, name, stored);
+        return new User(userId, name, stored, username);
     }
 
     public String getUserId() { return userId; }
     public String getName() { return name; }
     public String getPassword() { return password; }
+    public String getUsername() { return username; }
+
+    private static String defaultUsername(String userId) {
+        if (userId == null) return "";
+        String value = userId.trim();
+        int at = value.indexOf('@');
+        return at > 0 ? value.substring(0, at) : value;
+    }
 
     /** Checks an entered password against a legacy value or stored password hash. */
     public boolean checkPassword(String inputPassword) {
@@ -62,6 +80,6 @@ public class User {
     }
 
     public String toFileString() {
-        return userId + "|" + name + "|" + password;
+        return userId + "|" + name + "|" + password + "|" + username;
     }
 }
