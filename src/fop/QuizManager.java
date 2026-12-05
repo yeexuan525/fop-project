@@ -68,15 +68,30 @@ public class QuizManager {
 
     /** Finds an account and verifies its password before returning it. */
     public User login(String userId, String password) throws InvalidQuizInputException {
-        for (int i = 0; i < userCount; i++) {
-            if (users[i].getUserId().equalsIgnoreCase(userId.trim())) {
-                if (users[i].checkPassword(password)) {
-                    return users[i];
-                }
-                throw new InvalidQuizInputException("Incorrect password.");
-            }
-        }
+        User account = findLoginUser(userId);
+        if (account != null && account.checkPassword(password)) return account;
+        if (account != null) throw new InvalidQuizInputException("Incorrect password.");
         throw new InvalidQuizInputException("User ID not found. Please Sign Up first.");
+    }
+
+    /** Lets learners sign in with the username before @ as well as their full email. */
+    public User findLoginUser(String identifier) throws InvalidQuizInputException {
+        if (identifier == null || identifier.isBlank()) return null;
+        String value = identifier.trim();
+        User exact = findUser(value);
+        if (exact != null || value.contains("@")) return exact;
+        User match = null;
+        for (int i = 0; i < userCount; i++) {
+            String accountId = users[i].getUserId();
+            int at = accountId.indexOf('@');
+            String username = at < 0 ? accountId : accountId.substring(0, at);
+            if (!username.equalsIgnoreCase(value)) continue;
+            if (match != null && !match.getUserId().equalsIgnoreCase(accountId)) {
+                throw new InvalidQuizInputException("That username matches more than one account. Use your email address.");
+            }
+            match = users[i];
+        }
+        return match;
     }
 
     public User findUser(String userId) {

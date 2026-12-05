@@ -47,6 +47,9 @@ public class WebServer {
     private record ResetCode(String email, String hash, long expires) {}
     private static ResetCode[] resetCodes = new ResetCode[8];
     private static int resetCodeCount;
+    private record ResetCooldown(String identifier, long availableAt) {}
+    private static ResetCooldown[] resetCooldowns = new ResetCooldown[8];
+    private static int resetCooldownCount;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final long RESET_CODE_LIFETIME = 15 * 60 * 1000L;
     private record MaterialItem(String id, String userId, String title, String topic, String folder,
@@ -203,16 +206,36 @@ public class WebServer {
         }
     }
 
-    private static void requestPasswordReset(HttpExchange exchange) throws IOException, InvalidQuizInputException {
-        String email = getParam(readText(exchange, 2048), "email").strip();
-        if (!email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) {
-            throw new InvalidQuizInputException("Enter the email address on your account.");
+    private static synchronized void requestPasswordReset(HttpExchange exchange) throws IOException, InvalidQuizInputException {
+        String identifier = getParam(readText(exchange, 2048), "email").strip();
+        if (identifier.isEmpty() || identifier.length() > 150 || identifier.matches("(?s).*\\p{Cntrl}.*")) {
+            throw new InvalidQuizInputException("Enter the email or username on your account.");
         }
         if (!GmailMailer.isConfigured()) {
             throw new InvalidQuizInputException("Password reset email is not ready yet. The project owner must set up a sender Gmail in config.txt (SMTP_USER and SMTP_APP_PASSWORD) before reset emails can be sent.");
         }
-        User account = MANAGER.findUser(email);
+        User account = MANAGER.findLoginUser(identifier);
+        String cooldownKey = account == null ? identifier.toLowerCase(Locale.ROOT) : account.getUserId().toLowerCase(Locale.ROOT);
+        long now = System.currentTimeMillis();
+        long availableAt = 0;
+        int cooldownIndex = -1;
+        for (int i = resetCooldownCount - 1; i >= 0; i--) {
+            if (resetCooldowns[i].availableAt() <= now) {
+                resetCooldowns[i] = resetCooldowns[--resetCooldownCount];
+                resetCooldowns[resetCooldownCount] = null;
+            } else if (resetCooldowns[i].identifier().equals(cooldownKey)) {
+                cooldownIndex = i;
+                availableAt = resetCooldowns[i].availableAt();
+            }
+        }
+        if (availableAt > now) {
+            int seconds = (int) Math.ceil((availableAt - now) / 1000.0);
+            json(exchange, "{\"sent\":false,\"retryAfterSeconds\":" + seconds
+                    + ",\"message\":" + quote("Please wait before requesting another code.") + "}");
+            return;
+        }
         if (account != null) {
+            String email = account.getUserId();
             String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
             saveResetCode(email, code);
             try {
@@ -222,17 +245,25 @@ public class WebServer {
                 throw new InvalidQuizInputException("Could not send the reset email. Check the Gmail settings and try again.");
             }
         }
-        json(exchange, "{\"message\":" + quote("If an account matches, a 6-digit reset code has been sent. Check your inbox and spam folder.") + "}");
+        long nextAllowed = now + 2 * 60 * 1000L;
+        if (cooldownIndex >= 0) resetCooldowns[cooldownIndex] = new ResetCooldown(cooldownKey, nextAllowed);
+        else {
+            if (resetCooldownCount == resetCooldowns.length) resetCooldowns = Arrays.copyOf(resetCooldowns, resetCooldowns.length * 2);
+            resetCooldowns[resetCooldownCount++] = new ResetCooldown(cooldownKey, nextAllowed);
+        }
+        json(exchange, "{\"sent\":true,\"retryAfterSeconds\":120}");
     }
 
     private static void resetPassword(HttpExchange exchange) throws IOException, InvalidQuizInputException {
         String form = readText(exchange, 4096);
-        String email = getParam(form, "email").strip();
+        String identifier = getParam(form, "email").strip();
         String code = getParam(form, "code").strip();
         String password = getParam(form, "password");
-        if (!email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+") || !code.matches("[0-9]{6}") || password.length() < 8) {
-            throw new InvalidQuizInputException("Enter your email, 6-digit code, and a new password with at least 8 characters.");
+        if (identifier.isEmpty() || identifier.length() > 150 || !code.matches("[0-9]{6}") || password.length() < 8) {
+            throw new InvalidQuizInputException("Enter your account email or username, the 6-digit code, and a new password with at least 8 characters.");
         }
+        User account = MANAGER.findLoginUser(identifier);
+        String email = account == null ? "" : account.getUserId();
         int found = -1;
         long now = System.currentTimeMillis();
         String hash = resetCodeHash(code);

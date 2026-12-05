@@ -427,91 +427,185 @@ document.querySelectorAll("[data-password-toggle]").forEach(button => {
 });
 
 byId("forgot-password").addEventListener("click", () => {
+  document.querySelector(".auth-content").classList.add("is-resetting");
   authForm.hidden = true;
   byId("reset-form").hidden = false;
+  byId("reset-email-step").hidden = false;
+  byId("reset-code-step").hidden = true;
   byId("reset-form").elements.email.value = authForm.elements.id.value.trim();
   byId("auth-title").textContent = "Reset your password";
-  byId("auth-description").textContent = "Get a code by email, then choose a new password.";
+  byId("auth-description").textContent = "Recover access to your account.";
   byId("reset-form").elements.email.focus();
 });
 
-byId("reset-back").addEventListener("click", () => {
+function returnToSignup() {
+  document.querySelector(".auth-content").classList.remove("is-resetting");
+  window.clearInterval(resetResendTimer);
+  resetResendTimer = 0;
+  byId("resend-reset-code").disabled = false;
+  byId("reset-resend-countdown").textContent = "";
   byId("reset-form").reset();
-  byId("reset-fields").hidden = true;
   byId("reset-form").hidden = true;
   authForm.hidden = false;
-  byId("auth-title").textContent = authMode === "signup" ? "Create your account" : "Welcome back";
-  byId("auth-description").textContent = authMode === "signup" ? "Set up your study workspace in a few seconds." : "Sign in to your study workspace.";
-  byId("reset-help").hidden = true;
   byId("reset-email-error").hidden = true;
+  byId("reset-code-error").hidden = true;
+  byId("reset-pw-error").hidden = true;
+  byId("reset-confirm-error").hidden = true;
+  renderResetCodeDigits();
   status("reset-status");
-  authForm.elements.id.focus();
-});
+  document.querySelector('[data-auth="signup"]').click();
+}
+byId("reset-back").addEventListener("click", returnToSignup);
+byId("reset-email-back").addEventListener("click", returnToSignup);
+
+let resetResendTimer = 0;
+function startResetResendCooldown(seconds = 120) {
+  window.clearInterval(resetResendTimer);
+  const button = byId("resend-reset-code");
+  const countdown = byId("reset-resend-countdown");
+  let remaining = Math.max(0, Math.ceil(Number(seconds) || 120));
+  const update = () => {
+    if (remaining <= 0) {
+      button.disabled = false;
+      countdown.textContent = "";
+      window.clearInterval(resetResendTimer);
+      resetResendTimer = 0;
+      return;
+    }
+    button.disabled = true;
+    countdown.textContent = "Resend in " + Math.floor(remaining / 60) + ":" + String(remaining % 60).padStart(2, "0");
+    remaining--;
+  };
+  update();
+  if (remaining > 0) resetResendTimer = window.setInterval(update, 1000);
+}
+
+async function sendResetCode(identifier, button) {
+  if (button.disabled) return false;
+  let cooldownSeconds = 0;
+  setSubmitBusy(button, true, "Sending…");
+  status("reset-status", "Sending verification code…");
+  try {
+    const result = await api("reset-request", post(new URLSearchParams({ email: identifier })));
+    cooldownSeconds = Number(result.retryAfterSeconds) || 0;
+    if (!result.sent) {
+      status("reset-status");
+      return true;
+    }
+    status("reset-status");
+    return true;
+  } catch (error) {
+    status("reset-status", error.message, true);
+    return false;
+  } finally {
+    setSubmitBusy(button, false);
+    if (cooldownSeconds > 0) startResetResendCooldown(cooldownSeconds);
+  }
+}
 
 byId("send-reset-code").addEventListener("click", async () => {
   const form = byId("reset-form");
   const button = byId("send-reset-code");
-  if (button.disabled) return;
-  const email = form.elements.email.value.trim();
+  const identifier = form.elements.email.value.trim();
   const emailError = byId("reset-email-error");
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  emailError.textContent = validEmail ? "" : "Enter the email address on your account, for example you@siswa.um.edu.my.";
-  emailError.hidden = validEmail;
-  form.elements.email.setAttribute("aria-invalid", validEmail ? "false" : "true");
-  if (!validEmail) {
+  const validIdentifier = Boolean(identifier) && identifier.length <= 150 && !/[\s\p{C}]/u.test(identifier);
+  emailError.textContent = validIdentifier ? "" : "Enter the email or username on your account.";
+  emailError.hidden = validIdentifier;
+  form.elements.email.setAttribute("aria-invalid", validIdentifier ? "false" : "true");
+  if (!validIdentifier) {
     form.elements.email.focus();
     return;
   }
-  setSubmitBusy(button, true, "Sending…");
-  status("reset-status", "Sending your reset code…");
-  try {
-    const result = await api("reset-request", post(new URLSearchParams({ email })));
-    byId("reset-fields").hidden = false;
-    byId("reset-help").hidden = false;
-    status("reset-status", result.message);
-    form.elements.code.focus();
-  } catch (error) {
-    byId("reset-help").hidden = false;
-    status("reset-status", error.message, true);
-  } finally {
-    setSubmitBusy(button, false);
+  if (!await sendResetCode(identifier, button)) return;
+  byId("reset-code-step").hidden = false;
+  byId("reset-email-step").hidden = true;
+  form.elements.email.value = identifier;
+  form.elements.code.focus();
+});
+
+byId("resend-reset-code").addEventListener("click", async () => {
+  const form = byId("reset-form");
+  const button = byId("resend-reset-code");
+  if (button.disabled) return;
+  if (await sendResetCode(form.elements.email.value.trim(), button)) {
+    status("reset-status");
   }
 });
 
 byId("reset-form").addEventListener("submit", async event => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { email, code, newPassword } = form.elements;
+  const { email, code, newPassword, confirmPassword } = form.elements;
   const button = form.querySelector("button.primary");
   if (button.disabled) return;
   const codeOk = /^\d{6}$/.test(code.value.trim());
   const pwOk = newPassword.value.length >= 8;
+  const confirmOk = newPassword.value === confirmPassword.value;
   const codeError = byId("reset-code-error");
   const pwError = byId("reset-pw-error");
-  codeError.textContent = codeOk ? "" : "Enter the 6-digit code from the email.";
+  codeError.textContent = codeOk ? "" : "Enter all 6 digits.";
   codeError.hidden = codeOk;
   code.setAttribute("aria-invalid", codeOk ? "false" : "true");
-  pwError.textContent = pwOk ? "" : "Use at least 8 characters.";
+  pwError.textContent = pwOk ? "" : "Password is too short.";
   pwError.hidden = pwOk;
+  byId("reset-pw-hint").hidden = !pwOk;
   newPassword.setAttribute("aria-invalid", pwOk ? "false" : "true");
+  const confirmError = byId("reset-confirm-error");
+  confirmError.textContent = confirmOk ? "" : "Passwords do not match.";
+  confirmError.hidden = confirmOk;
+  confirmPassword.setAttribute("aria-invalid", confirmOk ? "false" : "true");
   if (!codeOk) { code.focus(); return; }
   if (!pwOk) { newPassword.focus(); return; }
+  if (!confirmOk) { confirmPassword.focus(); return; }
   setSubmitBusy(button, true, "Saving…");
   status("reset-status");
   try {
     await api("reset-password", post(new URLSearchParams({ email: email.value.trim(), code: code.value.trim(), password: newPassword.value })));
-    status("reset-status", "Password updated. Sign in with your new password.");
-    byId("reset-fields").hidden = true;
-    byId("reset-help").hidden = true;
+    byId("reset-form").hidden = true;
+    document.querySelector(".auth-content").classList.remove("is-resetting");
+    authForm.hidden = false;
+    byId("auth-title").textContent = "Password updated";
+    byId("auth-description").textContent = "Sign in with your new password.";
+    status("auth-status");
     newPassword.value = "";
     form.elements.code.value = "";
+    confirmPassword.value = "";
     authForm.elements.pw.value = "";
     authForm.elements.id.value = email.value.trim();
+    window.clearInterval(resetResendTimer);
+    resetResendTimer = 0;
+    byId("resend-reset-code").disabled = false;
+    byId("reset-resend-countdown").textContent = "";
   } catch (error) {
     status("reset-status", error.message, true);
   } finally {
     setSubmitBusy(button, false);
   }
+});
+
+const resetCodeInput = byId("reset-form").elements.code;
+function renderResetCodeDigits() {
+  const digits = [...byId("reset-code-step").querySelectorAll(".verification-code-digit")];
+  const value = resetCodeInput.value.replace(/\D/g, "").slice(0, 6);
+  if (value !== resetCodeInput.value) resetCodeInput.value = value;
+  digits.forEach((cell, index) => {
+    cell.textContent = value[index] || "";
+    cell.classList.toggle("is-current", index === value.length && value.length < 6);
+  });
+}
+resetCodeInput.addEventListener("input", () => {
+  renderResetCodeDigits();
+  byId("reset-code-error").hidden = true;
+  resetCodeInput.removeAttribute("aria-invalid");
+});
+byId("reset-form").elements.newPassword.addEventListener("input", () => {
+  byId("reset-pw-error").hidden = true;
+  byId("reset-pw-hint").hidden = false;
+  byId("reset-form").elements.newPassword.removeAttribute("aria-invalid");
+});
+byId("reset-form").elements.confirmPassword.addEventListener("input", () => {
+  byId("reset-confirm-error").hidden = true;
+  byId("reset-form").elements.confirmPassword.removeAttribute("aria-invalid");
 });
 
 authForm.addEventListener("submit", async event => {

@@ -55,27 +55,31 @@
           <p id="auth-status" class="status" role="status" aria-live="polite"></p>
         </form>
         <form id="reset-form" hidden novalidate>
-          <p class="muted">Enter the email on your account and we’ll send a 6-digit reset code.</p>
-          <label>Email address
-            <input name="email" type="email" autocomplete="email" maxlength="150" required aria-describedby="reset-email-error">
-            <span id="reset-email-error" class="field-error" hidden></span>
-          </label>
-          <button type="button" id="send-reset-code" class="button ghost"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Send reset code</span></button>
-          <div id="reset-fields" hidden>
-            <label>Reset code
-              <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required aria-describedby="reset-code-hint reset-code-error">
-              <span id="reset-code-hint" class="field-hint">The 6-digit number in the email. It expires after 15 minutes.</span>
+          <section id="reset-email-step">
+            <p class="muted">Enter the email or username on your account.</p>
+            <label>Email or username
+              <input name="email" type="text" autocomplete="username" maxlength="150" required aria-describedby="reset-email-error">
+              <span id="reset-email-error" class="field-error" hidden></span>
+            </label>
+            <button type="button" id="send-reset-code" class="button primary"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Send verification code</span></button>
+            <button type="button" id="reset-email-back" class="link-button">Back to sign up</button>
+          </section>
+          <section id="reset-code-step" hidden>
+            <p id="reset-destination" class="muted">Enter the 6-digit code sent to your email.</p>
+            <label>Verification code
+              <span class="verification-code-control"><input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required aria-label="6-digit verification code" aria-describedby="reset-code-error reset-resend-countdown"><span class="verification-code-digit" aria-hidden="true"></span><span class="verification-code-digit" aria-hidden="true"></span><span class="verification-code-digit" aria-hidden="true"></span><span class="verification-code-digit" aria-hidden="true"></span><span class="verification-code-digit" aria-hidden="true"></span><span class="verification-code-digit" aria-hidden="true"></span></span>
+              <span class="verification-resend-row"><span id="reset-resend-countdown" class="muted small" aria-live="polite"></span><button type="button" id="resend-reset-code" class="link-button">Resend code</button></span>
               <span id="reset-code-error" class="field-error" hidden></span>
             </label>
             <label>New password <span class="password-entry"><input name="newPassword" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="reset-pw-hint reset-pw-error"><button class="password-toggle" type="button" data-password-toggle="newPassword" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m4 4 16 16"/></svg></button></span>
-              <span id="reset-pw-hint" class="field-hint">At least 8 characters.</span>
+              <span id="reset-pw-hint" class="field-hint reset-password-rule">Use at least 8 characters.</span>
               <span id="reset-pw-error" class="field-error" hidden></span>
             </label>
+            <label>Confirm new password <input name="confirmPassword" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="reset-confirm-error"><span id="reset-confirm-error" class="field-error" hidden></span></label>
             <button class="button primary"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Reset password</span></button>
-          </div>
+            <button type="button" id="reset-back" class="link-button">Back to sign up</button>
+          </section>
           <p id="reset-status" class="status" role="status" aria-live="polite"></p>
-          <p id="reset-help" class="field-hint" hidden>No email after a minute? Check the spam folder, make sure the address matches your account, then wait a few minutes before requesting another code.</p>
-          <button type="button" id="reset-back" class="link-button">Back to sign in</button>
         </form>
       </div>
     </section>

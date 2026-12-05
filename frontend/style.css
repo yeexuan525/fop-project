@@ -1709,3 +1709,50 @@ button, .button { min-height: 40px; padding: .45rem .8rem; }
 @media (prefers-reduced-motion: reduce) {
   .back-to-top, .back-to-bottom, .streak-day { transition-duration: .01ms !important; }
 }
+
+/* Password recovery stays inside the login panel with its left side visible. */
+#auth .auth-main:has(.auth-content.is-resetting) { padding: clamp(1.2rem,3vw,2.25rem); }
+#auth .auth-content.is-resetting { width: min(100%, 390px); }
+#auth .auth-content.is-resetting .auth-tabs { display: none; }
+#auth .auth-content.is-resetting h2 { margin-top: 0; font-size: clamp(1.35rem,2vw,1.7rem); letter-spacing: -.025em; }
+#auth .auth-content.is-resetting > p { margin: .35rem 0 0; font-size: .9rem; line-height: 1.5; }
+#auth .auth-content.is-resetting form { gap: .8rem; margin-top: 1.05rem; }
+#auth .auth-content.is-resetting form section { display: grid; gap: .8rem; }
+#auth .auth-content.is-resetting form section[hidden] { display: none; }
+#auth .auth-content.is-resetting form section > p { margin: 0; font-size: .86rem; line-height: 1.5; }
+#auth .auth-content.is-resetting form section > label { display: grid; gap: .38rem; font-size: .82rem; font-weight: 600; }
+#auth .auth-content.is-resetting input { min-height: 44px; padding: .55rem .72rem; font-size: .9rem; }
+#auth .auth-content.is-resetting #send-reset-code { min-height: 44px; margin-top: .1rem; }
+#auth .auth-content.is-resetting #reset-code-step { gap: .7rem; }
+#auth .auth-content.is-resetting #reset-code-step > label + label { margin-top: .1rem; }
+#auth .auth-content.is-resetting .reset-password-rule { color: var(--danger); font-size: .76rem; font-weight: 600; }
+#auth .auth-content.is-resetting #reset-code-step > .button { min-height: 44px; margin-top: .15rem; }
+#auth .auth-content.is-resetting #reset-back,
+#auth .auth-content.is-resetting #reset-email-back { justify-self: start; min-height: 34px; margin: -.1rem 0 0; padding: .2rem 0; font-size: .82rem; }
+#auth .auth-content.is-resetting #reset-status { margin: 0; font-size: .8rem; }
+
+.verification-code-control { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: .52rem; width: min(100%, 345px); }
+.verification-code-digit { display: grid; place-items: center; min-width: 0; aspect-ratio: 1 / 1.02; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); color: var(--ink); font-size: 1.15rem; font-weight: 750; font-variant-numeric: tabular-nums; transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease; }
+.verification-code-digit.is-current { border-color: var(--blue); background: color-mix(in srgb,var(--blue-soft) 55%,var(--card)); box-shadow: 0 0 0 3px color-mix(in srgb,var(--blue) 15%,transparent); }
+.verification-code-control input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; min-height: 0 !important; padding: 0 !important; border: 0; opacity: 0; cursor: text; }
+.verification-code-control:focus-within .verification-code-digit.is-current { border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb,var(--blue) 22%,transparent); }
+.verification-code-control input[aria-invalid="true"] ~ .verification-code-digit { border-color: var(--danger); }
+.verification-resend-row { min-height: 1.35rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.verification-resend-row .small { min-height: 1em; font-size: .75rem; line-height: 1.3; }
+.verification-resend-row .link-button { min-height: 1.35rem; padding: .1rem 0; font-size: .78rem; white-space: nowrap; }
+
+@media (max-width: 520px) {
+  #auth .auth-main:has(.auth-content.is-resetting) { padding: 1.2rem 1.15rem; }
+  #auth .auth-content.is-resetting form { gap: .75rem; margin-top: .9rem; }
+  #auth .auth-content.is-resetting form section { gap: .75rem; }
+  #auth .auth-content.is-resetting #reset-code-step { gap: .65rem; }
+  .verification-code-control { gap: .38rem; }
+  .verification-code-digit { border-radius: 9px; font-size: 1.05rem; }
+}
+@media (max-height: 650px) {
+  #auth .auth-main:has(.auth-content.is-resetting) { padding-block: .8rem; }
+  #auth .auth-content.is-resetting form { gap: .65rem; margin-top: .7rem; }
+  #auth .auth-content.is-resetting form section, #auth .auth-content.is-resetting #reset-code-step { gap: .6rem; }
+  #auth .auth-content.is-resetting h2 { font-size: 1.28rem; }
+  .verification-code-control { width: min(100%, 315px); gap: .36rem; }
+}
