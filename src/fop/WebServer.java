@@ -17,10 +17,8 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Locale;
-import java.util.List;
 import java.util.UUID;
 import java.time.Duration;
 import java.util.regex.Matcher;
@@ -39,6 +37,8 @@ public class WebServer {
     private static final long SESSION_LIFETIME = 8 * 60 * 60 * 1000L;
     /** Longest practice timer offered in the UI: 1 hour. */
     private static final int MAX_SECONDS = 3600;
+    private static final String[] MATERIAL_EXTENSIONS = {"pdf", "docx", "pptx", "txt", "png", "jpg", "jpeg", "webp"};
+    private static final String[] IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"};
     private static Session[] sessions = new Session[16];
     private static int sessionCount;
     private record Favorite(String userId, String questionId) {}
@@ -686,7 +686,7 @@ public class WebServer {
         byte[] data = readBytes(exchange, LearningMaterial.FILE_LIMIT);
         int dot = title.lastIndexOf('.');
         String extension = dot < 0 ? "" : title.substring(dot + 1).toLowerCase(Locale.ROOT);
-        if (!List.of("pdf", "docx", "pptx", "txt", "png", "jpg", "jpeg", "webp").contains(extension)) {
+        if (!isSupportedMaterialExtension(extension)) {
             throw new InvalidQuizInputException("Upload a PDF, DOCX, PPTX, TXT, PNG, JPG or WebP file.");
         }
         String mimeType = switch (extension) {
@@ -1454,7 +1454,7 @@ public class WebServer {
         if (extension.equals("pdf")) {
             if (!LearningMaterial.isPdf(data)) throw new InvalidQuizInputException("This saved PDF is not readable.");
             attachment = data;
-        } else if (List.of("png", "jpg", "jpeg", "webp").contains(extension)) {
+        } else if (isSupportedImageExtension(extension)) {
             mimeType = switch (extension) { case "png" -> "image/png"; case "webp" -> "image/webp"; default -> "image/jpeg"; };
             if (!isImage(data, mimeType)) throw new InvalidQuizInputException("This saved image is not readable.");
             attachment = data;
@@ -1480,34 +1480,42 @@ public class WebServer {
 
     private static void startPractice(HttpExchange exchange, Session session) throws IOException, InvalidQuizInputException {
         String form = readText(exchange, 4096);
-        List<String> topics = Arrays.stream(getParams(form, "topic")).map(String::strip)
-                .filter(value -> !value.isEmpty()).distinct().toList();
+        String[] submittedTopics = getParams(form, "topic");
+        String[] topics = new String[submittedTopics.length];
+        int topicCount = 0;
+        for (String submitted : submittedTopics) {
+            String topic = submitted.strip();
+            if (topic.isEmpty() || contains(topics, topicCount, topic)) continue;
+            topics[topicCount++] = topic;
+        }
         int seconds = Integer.parseInt(getParam(form, "seconds"));
         int limit = Integer.parseInt(getParam(form, "limit"));
         if (seconds < 0 || seconds > MAX_SECONDS || limit < 0 || limit > 20) {
             throw new InvalidQuizInputException("Choose a valid practice time and question limit.");
         }
-        if (topics.isEmpty() || (topics.contains("__favorites__") && topics.size() > 1)) {
+        boolean favoritesSelected = contains(topics, topicCount, "__favorites__");
+        if (topicCount == 0 || (favoritesSelected && topicCount > 1)) {
             throw new InvalidQuizInputException("Choose one or more quiz topics.");
         }
-        String attemptTopic = topics.size() == 1 && "__favorites__".equals(topics.get(0))
-                ? "Favorites review" : topics.get(0);
+        String attemptTopic = topicCount == 1 && favoritesSelected ? "Favorites review" : topics[0];
         Question[] all;
-        if (topics.size() == 1 && "__favorites__".equals(topics.get(0))) {
+        if (topicCount == 1 && favoritesSelected) {
             all = getFavoriteQuestions(session.user.getUserId());
         } else {
-            ArrayList<Question> combined = new ArrayList<>();
-            for (String topic : topics) {
+            Question[] combined = new Question[MANAGER.getQuestionCount()];
+            int combinedCount = 0;
+            for (int i = 0; i < topicCount; i++) {
+                String topic = topics[i];
                 Question[] topicQuestions = MANAGER.getQuestionsByTopic(topic);
                 if (topicQuestions.length == 0) throw new InvalidQuizInputException("A selected topic has no questions yet.");
-                if (combined.isEmpty()) attemptTopic = topicQuestions[0].getTopic();
-                combined.addAll(Arrays.asList(topicQuestions));
+                if (combinedCount == 0) attemptTopic = topicQuestions[0].getTopic();
+                for (Question question : topicQuestions) combined[combinedCount++] = question;
             }
-            all = combined.toArray(Question[]::new);
+            all = Arrays.copyOf(combined, combinedCount);
         }
         if (all.length == 0) throw new InvalidQuizInputException("No questions are available for these topics yet.");
         Question[] selected = all;
-        if (limit != 0 && topics.size() == 1) {
+        if (limit != 0 && topicCount == 1) {
             selected = new Question[Math.min(limit, all.length)];
             int found = 0;
             QuizAttempt[] history = MANAGER.getAttempts();
@@ -1550,6 +1558,12 @@ public class WebServer {
 
     private static boolean contains(Question[] list, Question value) {
         for (Question question : list) if (question == value) return true;
+        return false;
+    }
+
+    /** Finds a string within the populated prefix of an array. */
+    private static boolean contains(String[] values, int count, String expected) {
+        for (int i = 0; i < count; i++) if (values[i].equals(expected)) return true;
         return false;
     }
 
@@ -1730,12 +1744,15 @@ public class WebServer {
 
     private static String[] getParams(String query, String key) {
         if (query == null) return new String[0];
-        ArrayList<String> values = new ArrayList<>();
+        String[] values = new String[query.isEmpty() ? 0 : query.split("&").length];
+        int valueCount = 0;
         for (String pair : query.split("&")) {
             String[] parts = pair.split("=", 2);
-            if (parts.length == 2 && parts[0].equals(key)) values.add(URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+            if (parts.length == 2 && parts[0].equals(key)) {
+                values[valueCount++] = URLDecoder.decode(parts[1], StandardCharsets.UTF_8);
+            }
         }
-        return values.toArray(String[]::new);
+        return Arrays.copyOf(values, valueCount);
     }
 
     private static byte[] readBytes(HttpExchange exchange, int limit) throws IOException, InvalidQuizInputException {
@@ -1754,6 +1771,22 @@ public class WebServer {
                     && new String(data, 8, 4, StandardCharsets.US_ASCII).equals("WEBP");
         }
         return data.length >= 3 && (data[0] & 255) == 0xFF && (data[1] & 255) == 0xD8 && (data[2] & 255) == 0xFF;
+    }
+
+    /** Checks the supported upload types with a plain array as required by the assignment. */
+    private static boolean isSupportedMaterialExtension(String extension) {
+        for (String supported : MATERIAL_EXTENSIONS) {
+            if (supported.equals(extension)) return true;
+        }
+        return false;
+    }
+
+    /** Checks supported image types without using collection helpers. */
+    private static boolean isSupportedImageExtension(String extension) {
+        for (String supported : IMAGE_EXTENSIONS) {
+            if (supported.equals(extension)) return true;
+        }
+        return false;
     }
 
     private static String readText(HttpExchange exchange, int limit) throws IOException, InvalidQuizInputException {
