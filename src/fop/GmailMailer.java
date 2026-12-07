@@ -31,7 +31,7 @@ public final class GmailMailer {
         String username = settings[0];
         String password = settings[1];
         if (!EMAIL.matcher(username).matches() || password.isBlank()) {
-            throw new IOException("Password reset email is not configured. Add SMTP_USER and SMTP_APP_PASSWORD to config.txt.");
+            throw new IOException("Password reset email is not configured. Set SMTP_USER and SMTP_APP_PASSWORD as environment variables or in config.txt.");
         }
         try (SSLSocket socket = (SSLSocket) SSLSocketFactory.getDefault().createSocket()) {
             socket.connect(new InetSocketAddress("smtp.gmail.com", 465), 12000);
@@ -62,16 +62,21 @@ public final class GmailMailer {
     }
 
     private static String[] settings() throws IOException {
-        String username = "";
-        String password = "";
-        Path config = Path.of("config.txt");
-        if (Files.exists(config)) {
-            for (String line : Files.readAllLines(config, StandardCharsets.UTF_8)) {
-                if (line.startsWith("SMTP_USER=")) username = line.substring(10).trim();
-                if (line.startsWith("SMTP_APP_PASSWORD=")) password = line.substring(18).replaceAll("\\s", "");
-            }
-        }
+        String username = configuredValue("SMTP_USER");
+        String password = configuredValue("SMTP_APP_PASSWORD").replaceAll("\\s", "");
         return new String[] {username, password};
+    }
+
+    private static String configuredValue(String key) throws IOException {
+        String environment = System.getenv(key);
+        if (environment != null && !environment.isBlank()) return environment.trim();
+        Path config = AppStorage.path("config.txt");
+        if (!Files.exists(config)) return "";
+        String prefix = key + "=";
+        for (String line : Files.readAllLines(config, StandardCharsets.UTF_8)) {
+            if (line.startsWith(prefix)) return line.substring(prefix.length()).trim();
+        }
+        return "";
     }
 
     private static void command(BufferedReader input, Writer output, String command, int... expected) throws IOException {

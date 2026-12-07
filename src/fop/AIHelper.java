@@ -14,7 +14,7 @@ import java.util.Base64;
 
 /** Routes study prompts to the selected AI provider and logs every successful reply. */
 public class AIHelper {
-    private static final Path CONFIG = Path.of("config.txt");
+    private static final Path CONFIG = AppStorage.path("config.txt");
     private static final String ILMU_URL = "https://api.ilmu.ai/v1/chat/completions";
     private static final String GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
 
@@ -48,7 +48,7 @@ public class AIHelper {
                 throw new AIServiceException(config.provider + " AI is offline. Add its API key to config.txt or set the matching environment variable.");
             }
             if (!config.model.matches("[a-zA-Z0-9._-]+")) {
-                throw new AIServiceException("The " + config.provider + " model name in config.txt is invalid.");
+                throw new AIServiceException("The configured " + config.provider + " model name is invalid.");
             }
             if (attachment != null && !config.provider.equals("GEMINI")) {
                 throw new AIServiceException("ILMU accepts text prompts. To generate from a PDF or image, set AI_PROVIDER=GEMINI and configure GEMINI_API_KEY.");
@@ -75,10 +75,10 @@ public class AIHelper {
         try {
             ProviderConfig config = readGeminiConfiguration();
             if (config.key.isBlank() || isPlaceholder(config.key)) {
-                throw new AIServiceException("Gemini video summaries are not configured. Add GEMINI_API_KEY to config.txt.");
+                throw new AIServiceException("Gemini video summaries are not configured. Set GEMINI_API_KEY as an environment variable or in config.txt.");
             }
             if (!config.model.matches("[a-zA-Z0-9._-]+")) {
-                throw new AIServiceException("The Gemini model name in config.txt is invalid.");
+                throw new AIServiceException("The configured Gemini model name is invalid.");
             }
             String reply = parseReply(requestGemini(prompt, attachment, mimeType, config), "GEMINI").strip();
             if (reply.isBlank()) throw new AIServiceException("Gemini returned no study summary. Try refreshing.");
@@ -90,40 +90,22 @@ public class AIHelper {
 
     /** Reads Gemini credentials separately so video summaries never switch the tutor provider. */
     private ProviderConfig readGeminiConfiguration() throws IOException {
-        String key = clean(System.getenv("GEMINI_API_KEY"));
-        String model = clean(System.getenv("GEMINI_MODEL"));
-        if (Files.exists(CONFIG)) {
-            for (String line : Files.readAllLines(CONFIG, StandardCharsets.UTF_8)) {
-                if (line.startsWith("GEMINI_API_KEY=") && key.isBlank()) key = line.substring(15).trim();
-                else if (line.startsWith("API_KEY=") && key.isBlank()) key = line.substring(8).trim();
-                else if (line.startsWith("GEMINI_MODEL=") && model.isBlank()) model = line.substring(13).trim();
-            }
-        }
+        String key = firstConfiguredValue("GEMINI_API_KEY", "API_KEY");
+        String model = firstConfiguredValue("GEMINI_MODEL", "MODEL");
         if (model.isBlank()) model = "gemini-3.5-flash-lite";
         return new ProviderConfig("GEMINI", key, model);
     }
 
     /** Reads both providers' credentials without embedding or printing secret values. */
     private ProviderConfig readConfiguration() throws IOException, AIServiceException {
-        String provider = clean(System.getenv("AI_PROVIDER"));
-        String ilmuKey = clean(System.getenv("ILMU_API_KEY"));
-        String geminiKey = clean(System.getenv("GEMINI_API_KEY"));
-        String model = "";
-        String ilmuModel = "";
-        String geminiModel = "";
-        if (Files.exists(CONFIG)) {
-            for (String line : Files.readAllLines(CONFIG, StandardCharsets.UTF_8)) {
-                if (line.startsWith("AI_PROVIDER=") && provider.isBlank()) provider = line.substring(12).trim();
-                else if (line.startsWith("ILMU_API_KEY=") && ilmuKey.isBlank()) ilmuKey = line.substring(13).trim();
-                else if (line.startsWith("GEMINI_API_KEY=") && geminiKey.isBlank()) geminiKey = line.substring(15).trim();
-                else if (line.startsWith("API_KEY=") && geminiKey.isBlank()) geminiKey = line.substring(8).trim();
-                else if (line.startsWith("MODEL=")) model = line.substring(6).trim();
-                else if (line.startsWith("ILMU_MODEL=")) ilmuModel = line.substring(11).trim();
-                else if (line.startsWith("GEMINI_MODEL=")) geminiModel = line.substring(13).trim();
-                else if (line.startsWith("API_URL=")) {
-                    throw new AIServiceException("AI endpoints are fixed by the selected provider. Remove API_URL from config.txt.");
-                }
-            }
+        String provider = configuredValue("AI_PROVIDER");
+        String ilmuKey = configuredValue("ILMU_API_KEY");
+        String geminiKey = firstConfiguredValue("GEMINI_API_KEY", "API_KEY");
+        String model = configuredValue("MODEL");
+        String ilmuModel = configuredValue("ILMU_MODEL");
+        String geminiModel = configuredValue("GEMINI_MODEL");
+        if (!configuredValue("API_URL").isBlank()) {
+            throw new AIServiceException("AI endpoints are fixed by the selected provider. API_URL is not configurable.");
         }
 
         if (!provider.isBlank()) provider = provider.toUpperCase(java.util.Locale.ROOT);
@@ -140,6 +122,23 @@ public class AIHelper {
         if (selectedModel.isBlank()) selectedModel = model;
         if (selectedModel.isBlank()) selectedModel = provider.equals("GEMINI") ? "gemini-3.5-flash-lite" : "ilmu-glm-5.3-flash";
         return new ProviderConfig(provider, key, selectedModel);
+    }
+
+    /** Uses a non-blank environment setting first, then its local config.txt value. */
+    private static String configuredValue(String key) throws IOException {
+        String environment = clean(System.getenv(key));
+        if (!environment.isBlank()) return environment;
+        if (!Files.exists(CONFIG)) return "";
+        String prefix = key + "=";
+        for (String line : Files.readAllLines(CONFIG, StandardCharsets.UTF_8)) {
+            if (line.startsWith(prefix)) return line.substring(prefix.length()).trim();
+        }
+        return "";
+    }
+
+    private static String firstConfiguredValue(String first, String second) throws IOException {
+        String value = configuredValue(first);
+        return value.isBlank() ? configuredValue(second) : value;
     }
 
     /** Builds the OpenAI-compatible ILMU request and posts it with safe retry handling. */
@@ -289,7 +288,7 @@ public class AIHelper {
     /** Saves every successful reply that is displayed to a learner. */
     private void logReply(String prompt, String reply) {
         try (java.io.PrintWriter log = new java.io.PrintWriter(
-                new FileWriter("ai_log.txt", StandardCharsets.UTF_8, true))) {
+                new FileWriter(AppStorage.path("ai_log.txt").toFile(), StandardCharsets.UTF_8, true))) {
             log.println("=== AI REPLY ===");
             log.println("PROMPT: " + prompt);
             log.println("REPLY:");

@@ -1,6 +1,7 @@
 config.txt
 ai_log.txt
 *.class
+/out/
 build/
 dist/
 nbproject/private/
@@ -15,3 +16,5 @@ favorites.txt
 schedule.txt
 avatars.txt
 sessions.txt 
+users.txt
+results.txt
