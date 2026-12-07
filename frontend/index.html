@@ -226,12 +226,44 @@
             <input id="pet-name-input" name="petName" type="text" maxlength="24" autocomplete="off" placeholder="Give your pet a name">
             <button class="button ghost" type="submit">Save name</button>
           </form>
+          <p id="pet-name-save-status" class="pet-name-save-status" role="status" aria-live="polite" hidden></p>
           <div id="pet-stage" class="pet-stage">
             <canvas id="pet-background" class="pet-background-canvas" width="240" height="120" aria-hidden="true"></canvas>
+            <canvas id="pet-background-transition" class="pet-background-canvas pet-background-transition" width="240" height="120" aria-hidden="true" hidden></canvas>
             <canvas id="pet-scene" class="pet-scene-canvas" width="160" height="120" tabindex="0" role="button" aria-label="Greet your pet"></canvas>
             <div class="pet-stage-status"><p id="pet-mood-status" class="pet-mood-status" role="status" aria-live="polite"></p><span id="pet-coin-drop" class="pet-coin-drop" hidden aria-label="Next coin drop in 30 minutes"><span aria-hidden="true">🧺</span><span id="pet-coin-countdown">30:00</span><span class="visually-hidden">until the next coin drop</span></span></div>
+            <div id="pet-scene-interactions" class="pet-scene-interactions" role="group" aria-label="Interact with this place" hidden>
+              <button id="pet-location-prop" class="button ghost pet-location-prop" type="button"></button>
+              <button id="pet-location-play" class="button primary pet-location-play" type="button"></button>
+            </div>
             <p id="pet-speech" class="pet-speech" role="status" aria-live="polite">Hi! I'm Pip. Tap me to chat!</p>
           </div>
+          <nav id="pet-scene-navigation" class="pet-scene-navigation" aria-label="Pet scenery">
+            <button id="pet-scene-previous" class="pet-scene-arrow" type="button" aria-label="Previous scene">←</button>
+            <div class="pet-scene-picker">
+              <strong id="pet-scene-name" aria-live="polite"></strong>
+              <div id="pet-scene-indicators" class="pet-scene-indicators" role="group" aria-label="Choose a scene"></div>
+            </div>
+            <button id="pet-scene-next" class="pet-scene-arrow" type="button" aria-label="Next scene">→</button>
+            <span class="pet-scene-hint">Swipe left or right to explore</span>
+          </nav>
+          <section class="pet-home-map" aria-labelledby="pet-home-map-title">
+            <div class="pet-home-map-heading">
+              <div><span class="eyebrow">PIP'S NEIGHBOURHOOD</span><h3 id="pet-home-map-title">Explore home</h3><p class="muted small">Pick a place to visit. Every spot has something to do.</p></div>
+              <div class="pet-home-map-tools"><span id="pet-location-current" class="pet-location-current"></span><button id="pet-classic-scenes-toggle" class="button ghost small-button" type="button">Use classic scenes</button></div>
+            </div>
+            <div id="pet-home-map" class="pet-home-map-board" role="group" aria-label="Choose a place in Pip's home">
+              <canvas id="pet-home-map-art" class="pet-home-map-art" width="600" height="270" aria-hidden="true"></canvas>
+              <button type="button" class="pet-map-place pet-map-home" data-pet-location="home"><span class="pet-map-place-icon" aria-hidden="true">⌂</span><strong>Pip's Home</strong><small>Rest inside</small></button>
+              <button type="button" class="pet-map-place pet-map-front" data-pet-location="front-yard"><span class="pet-map-place-icon" aria-hidden="true">⌂</span><strong>Front Yard</strong><small>By the gate</small></button>
+              <button type="button" class="pet-map-place pet-map-back" data-pet-location="back-garden"><span class="pet-map-place-icon" aria-hidden="true">✿</span><strong>Back Garden</strong><small>Flowers &amp; herbs</small></button>
+              <button type="button" class="pet-map-place pet-map-pond" data-pet-location="pond"><span class="pet-map-place-icon" aria-hidden="true">≈</span><strong>Pond</strong><small>Koi fish</small></button>
+              <button type="button" class="pet-map-place pet-map-orchard" data-pet-location="orchard"><span class="pet-map-place-icon" aria-hidden="true">♧</span><strong>Orchard</strong><small>Apple trees</small></button>
+            </div>
+            <div class="pet-location-action-row">
+              <div><strong id="pet-location-description">Pip's cosy home</strong><p id="pet-location-prop-description" class="muted small"></p></div>
+            </div>
+          </section>
           <div class="pet-care-row">
             <div class="pet-happiness">
               <div class="pet-happiness-label"><strong>Happiness</strong><span id="pet-happiness-value">80%</span></div>
@@ -383,12 +415,12 @@
           </form>
         </article>
         <article class="card youtube-card">
-          <div class="card-head"><div><h2>YouTube videos</h2><p class="muted">Search a saved topic or describe what you want to watch.</p></div><span class="youtube-brand-mark" aria-hidden="true">▶</span></div>
+          <div class="card-head"><div><h2>YouTube videos</h2><p class="muted">Choose a saved topic or describe what you want to watch. Results open on YouTube.</p></div><span class="youtube-brand-mark" aria-hidden="true">▶</span></div>
           <div class="youtube-controls">
             <label>Folder <select id="youtube-folder"><option value="">Choose a folder</option></select></label>
             <label id="youtube-topic-wrap" hidden>Topic <select id="youtube-topic" disabled><option value="">Choose a topic</option></select></label>
             <label class="youtube-description-label">Describe the videos you want <input id="youtube-description" type="text" maxlength="240" placeholder="e.g. clear explanations with worked examples"></label>
-            <button type="button" id="youtube-refresh" class="button ghost" disabled><span aria-hidden="true">↻</span> <span id="youtube-action-label">Find videos</span></button>
+            <button type="button" id="youtube-refresh" class="button ghost" disabled><span aria-hidden="true">↗</span> <span id="youtube-action-label">Search YouTube</span></button>
           </div>
           <p id="youtube-status" class="status" role="status" aria-live="polite"></p>
           <div id="youtube-results" class="youtube-results" aria-live="polite"></div>
@@ -471,6 +503,16 @@
           <div class="profile-avatar-area"><div id="profile-avatar-hover" class="profile-avatar-hover"><button id="profile-avatar-trigger" class="profile-avatar-trigger" type="button" aria-label="Show larger profile picture" aria-haspopup="true" aria-controls="profile-avatar-popover" aria-expanded="false"><span id="profile-avatar-preview" class="avatar avatar-large" aria-hidden="true"></span></button><div id="profile-avatar-popover" class="profile-avatar-popover" hidden><span id="profile-avatar-popover-image" class="avatar avatar-large profile-avatar-popover-image" aria-hidden="true"></span><label class="button ghost profile-upload-button">Upload picture<input id="avatar-file" type="file" accept="image/png,image/jpeg,image/webp"></label></div></div><div><strong id="profile-display-name"></strong><span id="profile-username" class="muted"></span><span id="profile-email" class="muted"></span></div></div>
           <form id="profile-name-form" class="profile-name-form" novalidate><label>Nickname<input id="profile-nickname" maxlength="100" autocomplete="nickname" required></label><button class="primary">Save nickname</button><p id="profile-name-status" class="status" role="status" aria-live="polite"></p></form>
           <form id="profile-username-form" class="profile-username-form" novalidate><label>Username<input id="profile-username-input" maxlength="30" minlength="3" autocomplete="username" pattern="[A-Za-z0-9._-]{3,30}" required aria-describedby="profile-username-hint profile-username-status"></label><button class="primary">Save username</button><span id="profile-username-hint" class="field-hint">3–30 letters, numbers, dots, underscores, or hyphens.</span><p id="profile-username-status" class="status" role="status" aria-live="polite"></p></form>
+          <section class="profile-ai-key" aria-labelledby="profile-ai-key-title">
+            <div><span class="eyebrow">YOUR AI, YOUR KEY</span><h2 id="profile-ai-key-title">Use your own AI API key</h2><p class="muted small">Choose ILMU or Gemini, then paste your key. Your provider may charge usage to your account.</p></div>
+            <form id="profile-ai-key-form" class="profile-ai-key-form">
+              <label for="profile-ai-provider">Provider<select id="profile-ai-provider"><option value="ILMU">ILMU</option><option value="GEMINI">Gemini</option></select></label>
+              <label for="profile-ai-key-input">API key<input id="profile-ai-key-input" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="Paste your API key" required></label>
+              <div class="profile-ai-key-actions"><button class="primary" type="submit">Use key for this session</button><button id="profile-ai-key-clear" class="button ghost" type="button">Remove key</button></div>
+            </form>
+            <p id="profile-ai-key-status" class="status" role="status" aria-live="polite">No personal key is active. The site's configured AI provider will be used.</p>
+            <p class="field-hint">The key stays in memory in this tab and is sent to this SCOREUP server only when you use an AI feature. It is not saved in your profile, browser storage, project files, or AI reply log. Closing or refreshing this tab clears it. Use a trusted HTTPS website when entering a key.</p>
+          </section>
           <div class="profile-avatar-tools"><h2>Profile picture</h2><div class="profile-avatar-choices" aria-label="Ready-made profile pictures"><button type="button" data-avatar="🌿" aria-label="Leaf avatar">🌿</button><button type="button" data-avatar="🚀" aria-label="Rocket avatar">🚀</button><button type="button" data-avatar="🌙" aria-label="Moon avatar">🌙</button><button type="button" data-avatar="🐼" aria-label="Panda avatar">🐼</button></div></div>
           <div class="profile-footer-actions"><button id="about-student-tutor" class="button ghost" type="button">About SCOREUP</button><button id="signout" class="button ghost" type="button">Sign out</button></div>
         </article>

@@ -15,15 +15,21 @@ java -cp build/classes fop.WebServer
 
 Open [http://localhost:8080](http://localhost:8080). If port 8080 is in use, run `java -cp build/classes fop.WebServer 8081` and open port 8081. For the console app, run `java -cp build/classes fop.ConsoleApp`. Run one program at a time against the same data directory.
 
+## Hosting one shared website
+
+To let everyone use one site without entering their own AI key, deploy a single copy of this Java server. The server reads the hosting platform's `PORT` environment variable and listens for external web requests when `PORT` is set. Configure `AI_PROVIDER=GEMINI`, `GEMINI_API_KEY`, and `GEMINI_MODEL=gemini-3.5-flash-lite` as server-side environment variables/secrets; never add the key to frontend files. All users of that server share the provider's usage and quota. This project stores accounts, learning data, and uploaded materials in TXT files and the `materials/` folder under its working directory, so the host must provide persistent storage there or the data will be lost after restarts/redeploys.
+
 Create an account with your email and an eight-character password, or sign in with an existing account ID. The two starter Java topics let you try timed or untimed quizzes, the heatmap, history, and the mistake notebook before configuring AI.
 
 ## Enable AI
 
 AIHelper supports ILMU and Gemini. Copy `config.example.txt` to the ignored `config.txt`, then set the key for your selected provider. ILMU is the default. To use Gemini multimodal question generation for PDF/image uploads, set `AI_PROVIDER=GEMINI`, add `GEMINI_API_KEY`, and choose a Gemini model in `MODEL`. To use ILMU text generation, use `AI_PROVIDER=ILMU`, add `ILMU_API_KEY`, and choose an ILMU model. You may alternatively set `ILMU_API_KEY`, `GEMINI_API_KEY`, and `AI_PROVIDER` as server environment variables. Never commit `config.txt` or share a real key. See the [ILMU API extension](https://marketplace.visualstudio.com/items?itemName=slumberjer.ilmucode-vscode) for ILMU setup.
 
+Users can also set a personal key in **Profile → Use your own AI API key**. This key is kept in browser-tab memory, sent only with AI requests, and cleared on refresh, sign-out, provider change, or session expiry. It is not written to profile data, browser storage, project files, or AI logs. A deployed website should use HTTPS and a trusted server because the key passes through the SCOREUP Java backend before reaching the selected provider.
+
 For password reset emails, add `SMTP_USER` and `SMTP_APP_PASSWORD` to the same ignored `config.txt`. Use a Gmail account with two-step verification and its Google App Password; the app sends a short-lived reset code from that account. Google notes that App Passwords require 2-Step Verification and may be unavailable for some accounts. See [Google's App Password instructions](https://support.google.com/accounts/answer/185833). Never commit `config.txt` or share the App Password.
 
-The Materials page can show three topic-related YouTube videos with thumbnails. Enable this by setting `YOUTUBE_API_KEY` in the ignored `config.txt` (or in the Java server environment); the server keeps the key private and calls the official YouTube Data API.
+The Materials page opens YouTube search results for a saved topic or custom description in a new tab. This direct-link flow does not require a `YOUTUBE_API_KEY` and does not embed video results in the website.
 
 Upload a PDF, DOCX, PPTX, TXT, PNG, JPG, or WebP file of up to 10 MB to your material library. Java extracts document body and slide text from DOCX and PPTX files. Text-based materials work with either provider. Gemini can also receive PDF and image attachments directly; ILMU uses pasted/extracted text for those formats. Legacy .doc/.ppt files should be saved as DOCX/PPTX or exported to PDF.
 

@@ -17,6 +17,29 @@ public class AIHelper {
     private static final Path CONFIG = Path.of("config.txt");
     private static final String ILMU_URL = "https://api.ilmu.ai/v1/chat/completions";
     private static final String GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
+    private final String requestProvider;
+    private final String requestKey;
+
+    public AIHelper() { this(null, null); }
+
+    private AIHelper(String requestProvider, String requestKey) {
+        this.requestProvider = requestProvider;
+        this.requestKey = requestKey;
+    }
+
+    /** Creates a request-scoped helper; credentials are held only for this request and never persisted. */
+    public AIHelper forRequest(String provider, String key) throws AIServiceException {
+        String safeKey = clean(key);
+        if (safeKey.isBlank()) return this;
+        String safeProvider = clean(provider).toUpperCase(java.util.Locale.ROOT);
+        if (!safeProvider.equals("ILMU") && !safeProvider.equals("GEMINI")) {
+            throw new AIServiceException("Choose ILMU or Gemini for your personal API key.");
+        }
+        if (safeKey.length() > 512 || safeKey.matches("(?s).*\\p{Cntrl}.*")) {
+            throw new AIServiceException("That API key format is not valid. Check the pasted value.");
+        }
+        return new AIHelper(safeProvider, safeKey);
+    }
 
     private static final class ProviderConfig {
         final String provider;
@@ -43,7 +66,7 @@ public class AIHelper {
     public String ask(String prompt, byte[] attachment, String mimeType) throws AIServiceException {
         if (prompt == null || prompt.isBlank()) throw new AIServiceException("Enter a question or learning prompt first.");
         try {
-            ProviderConfig config = readConfiguration();
+            ProviderConfig config = requestConfiguration();
             if (config.key.isBlank() || isPlaceholder(config.key)) {
                 throw new AIServiceException(config.provider + " AI is offline. Add its API key to config.txt or set the matching environment variable.");
             }
@@ -73,19 +96,30 @@ public class AIHelper {
     public String summarizeForVideo(String prompt, byte[] attachment, String mimeType) throws AIServiceException {
         if (prompt == null || prompt.isBlank()) throw new AIServiceException("Add study material to summarize first.");
         try {
-            ProviderConfig config = readGeminiConfiguration();
+            ProviderConfig config = requestKey == null ? readGeminiConfiguration() : requestConfiguration();
             if (config.key.isBlank() || isPlaceholder(config.key)) {
                 throw new AIServiceException("Gemini video summaries are not configured. Add GEMINI_API_KEY to config.txt.");
             }
             if (!config.model.matches("[a-zA-Z0-9._-]+")) {
                 throw new AIServiceException("The Gemini model name in config.txt is invalid.");
             }
-            String reply = parseReply(requestGemini(prompt, attachment, mimeType, config), "GEMINI").strip();
+            String response = config.provider.equals("GEMINI")
+                    ? requestGemini(prompt, attachment, mimeType, config) : requestIlmu(prompt, config);
+            String reply = parseReply(response, config.provider).strip();
             if (reply.isBlank()) throw new AIServiceException("Gemini returned no study summary. Try refreshing.");
             return reply;
         } catch (IOException | IllegalArgumentException e) {
             throw new AIServiceException("Could not reach Gemini or read its configuration. Check the server setup.");
         }
+    }
+
+    /** Uses an optional user credential for this request, or the server's configured provider. */
+    private ProviderConfig requestConfiguration() throws IOException, AIServiceException {
+        ProviderConfig configured = readConfiguration();
+        if (requestKey == null || requestKey.isBlank()) return configured;
+        String model = configured.provider.equals(requestProvider) ? configured.model
+                : requestProvider.equals("GEMINI") ? "gemini-3.5-flash-lite" : "ilmu-glm-5.3-flash";
+        return new ProviderConfig(requestProvider, requestKey, model);
     }
 
     /** Reads Gemini credentials separately so video summaries never switch the tutor provider. */
@@ -108,18 +142,18 @@ public class AIHelper {
         String provider = clean(System.getenv("AI_PROVIDER"));
         String ilmuKey = clean(System.getenv("ILMU_API_KEY"));
         String geminiKey = clean(System.getenv("GEMINI_API_KEY"));
-        String model = "";
-        String ilmuModel = "";
-        String geminiModel = "";
+        String model = clean(System.getenv("MODEL"));
+        String ilmuModel = clean(System.getenv("ILMU_MODEL"));
+        String geminiModel = clean(System.getenv("GEMINI_MODEL"));
         if (Files.exists(CONFIG)) {
             for (String line : Files.readAllLines(CONFIG, StandardCharsets.UTF_8)) {
                 if (line.startsWith("AI_PROVIDER=") && provider.isBlank()) provider = line.substring(12).trim();
                 else if (line.startsWith("ILMU_API_KEY=") && ilmuKey.isBlank()) ilmuKey = line.substring(13).trim();
                 else if (line.startsWith("GEMINI_API_KEY=") && geminiKey.isBlank()) geminiKey = line.substring(15).trim();
                 else if (line.startsWith("API_KEY=") && geminiKey.isBlank()) geminiKey = line.substring(8).trim();
-                else if (line.startsWith("MODEL=")) model = line.substring(6).trim();
-                else if (line.startsWith("ILMU_MODEL=")) ilmuModel = line.substring(11).trim();
-                else if (line.startsWith("GEMINI_MODEL=")) geminiModel = line.substring(13).trim();
+                else if (line.startsWith("MODEL=") && model.isBlank()) model = line.substring(6).trim();
+                else if (line.startsWith("ILMU_MODEL=") && ilmuModel.isBlank()) ilmuModel = line.substring(11).trim();
+                else if (line.startsWith("GEMINI_MODEL=") && geminiModel.isBlank()) geminiModel = line.substring(13).trim();
                 else if (line.startsWith("API_URL=")) {
                     throw new AIServiceException("AI endpoints are fixed by the selected provider. Remove API_URL from config.txt.");
                 }

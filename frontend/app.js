@@ -1,6 +1,7 @@
 "use strict";
 
 const byId = id => document.getElementById(id);
+let sessionAiCredentials = null;
 const authForm = byId("auth-form");
 const uploadForm = byId("material-upload-form");
 const practiceForm = byId("practice-form");
@@ -130,6 +131,16 @@ let reminderInterval = 0;
 
 async function api(route, options) {
   let response;
+  const routeName = String(route).split("?", 1)[0];
+  const usesAi = ["ai", "chat", "answer", "generate-slides", "generate-material", "material-generate", "youtube-search"].includes(routeName);
+  if (usesAi && sessionAiCredentials?.key) {
+    const requestOptions = options ? { ...options } : {};
+    const headers = new Headers(requestOptions.headers || {});
+    headers.set("X-ScoreUp-AI-Provider", sessionAiCredentials.provider);
+    headers.set("X-ScoreUp-AI-Key", sessionAiCredentials.key);
+    requestOptions.headers = headers;
+    options = requestOptions;
+  }
   const safeToRetry = !options || !options.method || options.method.toUpperCase() === "GET";
   const videoSearch = String(route).startsWith("youtube-search");
   const retryLimit = videoSearch ? 4 : 2;
@@ -153,6 +164,7 @@ async function api(route, options) {
     ? contents.error : "Request failed (" + response.status + "). Please try again.";
   if (!response.ok) {
     if (response.status === 401 && user) {
+      sessionAiCredentials = null;
       stopStudyTimeTracking();
       user = null;
       petActiveTickAt = 0;
@@ -913,6 +925,7 @@ profileAvatarHover.addEventListener("focusout", event => {
 profileAvatarTrigger.addEventListener("click", () => showProfileAvatarPopover(true));
 
 byId("signout").addEventListener("click", async () => {
+  sessionAiCredentials = null;
   try {
     await api("logout", post());
     stopStudyTimeTracking();
@@ -981,6 +994,35 @@ byId("profile-username-form").addEventListener("submit", async event => {
     status("profile-username-status", "Username saved.");
   } catch (error) { status("profile-username-status", error.message, true); }
   finally { setSubmitBusy(button, false); }
+});
+
+byId("profile-ai-key-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const provider = byId("profile-ai-provider").value;
+  const input = byId("profile-ai-key-input");
+  const key = input.value.trim();
+  if (!key || key.length > 512 || /[\u0000-\u001f\u007f]/.test(key)) {
+    status("profile-ai-key-status", "Paste a valid API key (up to 512 characters).", true);
+    input.focus();
+    return;
+  }
+  sessionAiCredentials = { provider, key };
+  input.value = "";
+  status("profile-ai-key-status", provider + " key is active for this tab. It will be used only for AI requests.");
+});
+
+byId("profile-ai-key-clear").addEventListener("click", () => {
+  sessionAiCredentials = null;
+  byId("profile-ai-key-input").value = "";
+  status("profile-ai-key-status", "Personal API key removed. The site's configured AI provider will be used.");
+});
+
+byId("profile-ai-provider").addEventListener("change", event => {
+  if (sessionAiCredentials && sessionAiCredentials.provider !== event.currentTarget.value) {
+    sessionAiCredentials = null;
+    byId("profile-ai-key-input").value = "";
+    status("profile-ai-key-status", "Provider changed, so the previous session key was cleared. Paste a key for this provider.");
+  }
 });
 
 byId("about-student-tutor").addEventListener("click", () => byId("about-scoreup-dialog").showModal());
@@ -2004,76 +2046,24 @@ function updateYouTubeTopics(items = materialData.items || []) {
   byId("youtube-topic-wrap").hidden = !folder;
   byId("youtube-refresh").disabled = !select.value && !byId("youtube-description").value.trim();
   byId("youtube-results").replaceChildren();
-  byId("youtube-action-label").textContent = "Find videos";
+  byId("youtube-action-label").textContent = "Search YouTube";
   status("youtube-status");
 }
 
-async function searchYouTubeVideos() {
+function searchYouTubeVideos() {
   const topic = byId("youtube-topic").value;
-  const folder = byId("youtube-folder").value;
   const description = byId("youtube-description").value.trim();
   if (!topic && !description) return;
-  const button = byId("youtube-refresh");
-  button.disabled = true;
-  byId("youtube-results").replaceChildren();
-  status("youtube-status", "Searching…");
-  try {
-    const query = new URLSearchParams({ topic, folder, description });
-    const result = await api("youtube-search?" + query);
-    const videos = Array.isArray(result.videos) ? result.videos.slice(0, 3) : [];
-    byId("youtube-action-label").textContent = "Refresh";
-    const host = byId("youtube-results");
-    const summary = String(result.summary || "").trim();
-    if (summary) {
-      const summaryNote = element("p", "", "youtube-summary");
-      summaryNote.append(element("strong", "AI summary"), document.createTextNode(" " + summary));
-      host.append(summaryNote);
-    }
-    for (const video of videos) {
-      const link = element("a", "", "youtube-video");
-      link.href = video.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.setAttribute("aria-label", "Open " + video.title + " on YouTube");
-      const thumbnail = element("span", "", "youtube-thumbnail");
-      const image = element("img");
-      image.alt = "";
-      image.loading = "lazy";
-      image.decoding = "async";
-      image.width = 1280;
-      image.height = 720;
-      const thumbnailOptions = [...new Set([
-        video.id ? "https://i.ytimg.com/vi/" + encodeURIComponent(video.id) + "/maxresdefault.jpg" : "",
-        video.id ? "https://i.ytimg.com/vi/" + encodeURIComponent(video.id) + "/sddefault.jpg" : "",
-        video.thumbnail
-      ].filter(Boolean))];
-      let thumbnailOption = 0;
-      const tryNextThumbnail = () => {
-        if (thumbnailOption < thumbnailOptions.length) image.src = thumbnailOptions[thumbnailOption++];
-        else image.onerror = null;
-      };
-      image.onerror = tryNextThumbnail;
-      image.onload = () => { if (image.naturalWidth < 360 && thumbnailOption < thumbnailOptions.length) tryNextThumbnail(); };
-      tryNextThumbnail();
-      const play = element("span", "▶", "youtube-play");
-      thumbnail.append(image, play);
-      const caption = element("span", "", "youtube-caption");
-      caption.append(element("strong", video.title), element("small", video.channel));
-      link.append(thumbnail, caption);
-      host.append(link);
-    }
-    status("youtube-status", videos.length ? "" : "No videos matched. Try another description.");
-  } catch (error) {
-    byId("youtube-action-label").textContent = "Refresh";
-    status("youtube-status", error.message, true);
-    const search = element("a", "Open YouTube search", "youtube-fallback-link");
-    search.href = "https://www.youtube.com/results?search_query=" + encodeURIComponent([topic, description].filter(Boolean).join(" "));
-    search.target = "_blank";
-    search.rel = "noopener noreferrer";
-    byId("youtube-status").append(" ", search);
-  } finally {
-    button.disabled = !byId("youtube-topic").value && !byId("youtube-description").value.trim();
-  }
+  const searchUrl = "https://www.youtube.com/results?search_query="
+    + encodeURIComponent([topic, description].filter(Boolean).join(" "));
+  window.open(searchUrl, "_blank", "noopener,noreferrer");
+  byId("youtube-action-label").textContent = "Search again";
+  status("youtube-status", "YouTube search opened in a new tab. If it was blocked, use this link:");
+  const search = element("a", "Open YouTube search", "youtube-fallback-link");
+  search.href = searchUrl;
+  search.target = "_blank";
+  search.rel = "noopener noreferrer";
+  byId("youtube-status").append(" ", search);
 }
 
 byId("youtube-folder").addEventListener("change", () => {
@@ -2082,10 +2072,9 @@ byId("youtube-folder").addEventListener("change", () => {
 });
 byId("youtube-topic").addEventListener("change", () => {
   byId("youtube-refresh").disabled = !byId("youtube-topic").value && !byId("youtube-description").value.trim();
-  if (byId("youtube-topic").value) searchYouTubeVideos();
 });
 byId("youtube-description").addEventListener("input", () => {
-  byId("youtube-action-label").textContent = "Find videos";
+  byId("youtube-action-label").textContent = "Search YouTube";
   byId("youtube-refresh").disabled = !byId("youtube-topic").value && !byId("youtube-description").value.trim();
 });
 byId("youtube-description").addEventListener("keydown", event => {
@@ -2934,6 +2923,34 @@ function renderWeeklyTasks() {
 }
 
 let onlineWaterRenderKey = "";
+let onlineWaterNoticeKey = "";
+let onlineWaterNoticed = new Set();
+
+/** Announces newly unlocked daily water rewards once per account and date. */
+function announceReadyWaterRewards(dailySeconds, claimed) {
+  if (!user) return;
+  const noticeKey = "scoreup-water-noticed:" + user.id + ":" + localDateKey(new Date());
+  if (noticeKey !== onlineWaterNoticeKey) {
+    onlineWaterNoticeKey = noticeKey;
+    onlineWaterNoticed = new Set();
+    try {
+      const saved = JSON.parse(localStorage.getItem(noticeKey) || "[]");
+      if (Array.isArray(saved)) saved.forEach(id => onlineWaterNoticed.add(id));
+    } catch { /* the in-memory record still prevents repeat notices this visit */ }
+  }
+  const newlyReady = DAILY_WATER_REWARDS.filter(reward => dailySeconds >= reward.onlineSeconds
+    && !claimed.has(reward.id) && !onlineWaterNoticed.has(reward.id));
+  if (!newlyReady.length) return;
+  newlyReady.forEach(reward => onlineWaterNoticed.add(reward.id));
+  try { localStorage.setItem(noticeKey, JSON.stringify([...onlineWaterNoticed])); }
+  catch { /* the in-memory record still prevents repeat notices this visit */ }
+  const water = newlyReady.reduce((total, reward) => total + reward.water, 0);
+  const message = newlyReady.length === 1
+    ? "Water reward ready! Collect +" + water + " water in Daily tasks → Online time 💧"
+    : newlyReady.length + " water rewards are ready! Collect +" + water + " water in Daily tasks → Online time 💧";
+  toast(message);
+}
+
 function renderOnlineTime() {
   if (!user || !byId("pet-daily-online-time")) return;
   const daily = dailyOnlineSeconds();
@@ -2952,6 +2969,7 @@ function renderOnlineTime() {
   const waterHost = byId("online-water-checkpoints");
   if (!waterHost) return;
   const claimed = new Set(readDailyTasks().claimed);
+  announceReadyWaterRewards(daily, claimed);
   setRewardTabNotification("online", DAILY_WATER_REWARDS.some(reward => daily >= reward.onlineSeconds && !claimed.has(reward.id)));
   const waterRenderKey = localDateKey(new Date()) + "|" + Math.floor(daily / 60) + "|"
     + DAILY_WATER_REWARDS.map(reward => claimed.has(reward.id) ? "1" : "0").join("");
@@ -3019,6 +3037,7 @@ function updateLifetimeOnlineRewards(seconds) {
 }
 
 function petStorageKey() { return user ? "scoreup-pet:" + user.id : ""; }
+function petNameStorageKey() { return user ? "scoreup-pet-name:" + user.id : ""; }
 
 const PET_COSMETICS = [
   { id: "tier1-bowtie", name: "Bowtie", tier: "tier1", slot: "neck", cost: 18, icon: "🎀", color: "#ff83a7", accent: "#ffe4ec", style: "bowtie" },
@@ -3050,22 +3069,44 @@ const PET_BACKGROUNDS = [
   { id: "background-night", name: "Starry night", palette: { sky: ["#182449", "#2e416b", "#53658a"], sun: "#fff0a8", hill: "#56658b", grass: "#526f6c", deepGrass: "#3d5c5d", tree: "#416d68", trunk: "#594d62", flower: "#f5d3a3" }, stars: true },
   { id: "background-starlight", name: "Starry dream", palette: { sky: ["#29204e", "#504375", "#8878a6"], sun: "#ffe6a3", hill: "#87759f", grass: "#718c83", deepGrass: "#58766f", tree: "#6d8278", trunk: "#634f63", flower: "#ffe7a5" }, stars: true }
 ];
+const PET_LOCATIONS = [
+  { id: "home", name: "Pip's Home", icon: "⌂", subtitle: "Rest inside", description: "Pip's cosy home", prop: "Ring the doorbell", propIcon: "🔔", propDescription: "Give the little brass bell a ring.", message: "Ding-dong! I'm home! 🏠", action: "nap", actionLabel: "Take a nap", actionIcon: "💤", actionMessage: "That was a lovely little rest 💤", point: [107, 66], mapX: 300, mapY: 153, labelY: 122 },
+  { id: "front-yard", name: "Front Yard", icon: "⌂", subtitle: "By the gate", description: "The sunny front yard", prop: "Check the mailbox", propIcon: "📮", propDescription: "A tiny letter is waiting by the gate.", message: "A letter for me! Thanks for checking the mailbox! 💌", action: "fetch", actionLabel: "Play fetch", actionIcon: "🎾", actionMessage: "Ready, set, fetch! ⚾", point: [133, 83], mapX: 300, mapY: 237, labelY: 204 },
+  { id: "back-garden", name: "Back Garden", icon: "✿", subtitle: "Flowers & herbs", description: "The flower beds behind the house", prop: "Use the watering can", propIcon: "🪴", propDescription: "Help the flowers perk up with a little water.", message: "The flowers look so happy now! 🌷", action: "ladybugs", actionLabel: "Find ladybugs", actionIcon: "🐞", actionMessage: "I found a tiny ladybug hiding under a leaf! 🐞", point: [126, 91], mapX: 300, mapY: 39, labelY: 17 },
+  { id: "pond", name: "Pond", icon: "≈", subtitle: "Koi fish", description: "A quiet pond just beyond the garden", prop: "Wave to the koi", propIcon: "🐟", propDescription: "The koi are waiting for a friendly hello.", message: "The koi made a little splash just for me! 🐟", action: "swim", actionLabel: "Go swimming", actionIcon: "🏊", actionMessage: "Splash! The pond is just right for a swim! 🏊", point: [113, 81], mapX: 96, mapY: 89, labelY: 58 },
+  { id: "orchard", name: "Orchard", icon: "♧", subtitle: "Apple trees", description: "Pip's small apple orchard", prop: "Shake the apple tree", propIcon: "🍎", propDescription: "Give the apple tree a gentle shake.", message: "Plop! An apple fell right beside me! 🍎", action: "pick-apple", actionLabel: "Pick an apple", actionIcon: "🍎", actionMessage: "This apple is perfectly ripe! 🍎", point: [119, 55], mapX: 504, mapY: 87, labelY: 55 }
+];
 const DEFAULT_PET_COSMETICS = ["background-meadow"];
 const PET_EQUIP_SLOTS = ["body", "head", "face", "neck", "paws", "pin", "back", "set"];
 let petShopFilter = "all";
 let petShopRenderKey = "";
 let petVisualState = null;
+let petSpeechOwnerId = "";
+let petSceneMomentKey = "";
+let petCareAction = "";
+let petCareActionUntil = 0;
+let petLocationPropId = "";
+let petLocationPropUntil = 0;
+let petActivity = "";
+let petActivityLocation = "";
+let petActivityStartedAt = 0;
+let petActivityUntil = 0;
+let petTravel = null;
+let petMapWalking = false;
 
 function readPetState() {
   const fresh = {
     name: "Pip", food: 0, water: 0, happiness: 80, happinessProgressSeconds: 0, coins: 0,
     coinProgressSeconds: 0, pettingCooldownSeconds: 0, ownedCosmetics: DEFAULT_PET_COSMETICS.slice(),
-    equippedCosmetics: {}, background: "background-meadow"
+    equippedCosmetics: {}, background: "background-meadow", location: "home"
   };
   if (!user) return fresh;
   try {
+    const savedName = localStorage.getItem(petNameStorageKey());
     const saved = JSON.parse(localStorage.getItem(petStorageKey()) || "null");
-    if (!saved || typeof saved !== "object") return fresh;
+    if (!saved || typeof saved !== "object") {
+      return { ...fresh, name: String(savedName || fresh.name).trim().slice(0, 24) || fresh.name };
+    }
     const knownIds = new Set([...PET_COSMETICS, ...PET_BACKGROUNDS].map(item => item.id));
     const owned = new Set(Array.isArray(saved.ownedCosmetics) ? saved.ownedCosmetics.filter(id => knownIds.has(id)) : []);
     DEFAULT_PET_COSMETICS.forEach(id => owned.add(id));
@@ -3090,8 +3131,9 @@ function readPetState() {
       if (newId && owned.has(newId) && !equippedCosmetics.set) equippedCosmetics[slot] = newId;
     }
     const background = PET_BACKGROUNDS.some(item => item.id === saved.background) ? saved.background : fresh.background;
+    const location = saved.location === "" ? "" : (PET_LOCATIONS.some(item => item.id === saved.location) ? saved.location : fresh.location);
     return {
-      name: String(saved.name || fresh.name).trim().slice(0, 24) || fresh.name,
+      name: String(savedName || saved.name || fresh.name).trim().slice(0, 24) || fresh.name,
       food: Math.max(0, Math.floor(Number(saved.food) || 0)),
       water: Math.max(0, Math.floor(Number(saved.water) || 0)),
       happiness: Math.max(20, Math.min(100, Math.floor(Number(saved.happiness ?? fresh.happiness)))),
@@ -3099,14 +3141,18 @@ function readPetState() {
       coins: Math.max(0, Math.floor(Number(saved.coins) || 0)),
       coinProgressSeconds: Math.max(0, Math.min(1799, Math.floor(Number(saved.coinProgressSeconds) || 0))),
       pettingCooldownSeconds: Math.max(0, Math.min(900, Math.floor(Number(saved.pettingCooldownSeconds) || 0))),
-      ownedCosmetics: [...owned], equippedCosmetics, background
+      ownedCosmetics: [...owned], equippedCosmetics, background, location
     };
   } catch { return fresh; }
 }
 
 function savePetState(state) {
-  if (!user) return;
-  try { localStorage.setItem(petStorageKey(), JSON.stringify(state)); } catch { /* pet care remains available for this visit */ }
+  if (!user) return false;
+  try {
+    localStorage.setItem(petStorageKey(), JSON.stringify(state));
+    localStorage.setItem(petNameStorageKey(), state.name || "Pip");
+    return true;
+  } catch { return false; }
 }
 
 function grantPetWelcomeBonus() {
@@ -3135,7 +3181,12 @@ function renderPet() {
   if (!user || !byId("pet-food-count")) return;
   const pet = readPetState();
   petVisualState = pet;
+  if (petSpeechOwnerId !== user.id) {
+    petSpeechOwnerId = user.id;
+    byId("pet-speech").textContent = "Hi! I'm " + pet.name + ". Tap me to chat!";
+  }
   byId("pet-stage").dataset.background = pet.background;
+  byId("pet-stage").dataset.location = pet.location;
   byId("pet-name-display").textContent = pet.name;
   const nameInput = byId("pet-name-input");
   if (document.activeElement !== nameInput) nameInput.value = pet.name;
@@ -3170,7 +3221,84 @@ function renderPet() {
     }
   }
   if (document.activeElement !== backgroundSelect) backgroundSelect.value = pet.background;
+  renderPetSceneNavigation(pet.background);
+  renderPetHomeMap(pet.location);
+  byId("pet-scene-navigation").hidden = Boolean(pet.location);
+  byId("pet-classic-scenes-toggle").textContent = pet.location ? "Use classic scenes" : "Return to home map";
   renderPetShop(pet);
+}
+
+function renderPetSceneNavigation(backgroundId) {
+  const indicatorHost = byId("pet-scene-indicators");
+  if (!indicatorHost) return;
+  if (indicatorHost.childElementCount !== PET_BACKGROUNDS.length) {
+    indicatorHost.replaceChildren();
+    for (const scenery of PET_BACKGROUNDS) {
+      const indicator = element("button", "", "pet-scene-indicator");
+      indicator.type = "button";
+      indicator.dataset.petScene = scenery.id;
+      indicator.setAttribute("aria-label", "Show " + scenery.name + " scene");
+      indicatorHost.append(indicator);
+    }
+  }
+  const scenery = PET_BACKGROUNDS.find(item => item.id === backgroundId) || PET_BACKGROUNDS[0];
+  byId("pet-scene-name").textContent = scenery.name;
+  for (const indicator of indicatorHost.querySelectorAll("[data-pet-scene]")) {
+    const active = indicator.dataset.petScene === scenery.id;
+    indicator.classList.toggle("is-active", active);
+    indicator.setAttribute("aria-pressed", String(active));
+  }
+}
+
+/** Updates the home map markers and the unique prop for the selected place. */
+function renderPetHomeMap(locationId) {
+  const selected = PET_LOCATIONS.find(item => item.id === locationId);
+  for (const button of document.querySelectorAll("[data-pet-location]")) {
+    const active = button.dataset.petLocation === (petTravel?.to || locationId);
+    button.classList.toggle("is-active", active);
+    button.classList.toggle("is-travel-target", Boolean(petTravel && active));
+    button.setAttribute("aria-pressed", String(active));
+    const place = PET_LOCATIONS.find(item => item.id === button.dataset.petLocation);
+    if (place) {
+      button.style.left = (place.mapX / 600 * 100) + "%";
+      button.style.top = (place.labelY / 270 * 100) + "%";
+    }
+  }
+  byId("pet-location-current").textContent = petTravel
+    ? "Walking to " + (PET_LOCATIONS.find(item => item.id === petTravel.to)?.name || "next stop")
+    : selected ? selected.name : "Classic scenery";
+  byId("pet-location-description").textContent = selected ? selected.description : "Choose a place on the map to visit Pip's home.";
+  byId("pet-location-prop-description").textContent = selected ? selected.propDescription : "";
+  const propButton = byId("pet-location-prop");
+  propButton.hidden = !selected;
+  propButton.disabled = Boolean(petTravel);
+  const activityButton = byId("pet-location-play");
+  activityButton.hidden = !selected;
+  activityButton.disabled = Boolean(petTravel);
+  byId("pet-scene-interactions").hidden = !selected;
+  byId("pet-stage").classList.toggle("has-place-actions", Boolean(selected));
+  if (selected) {
+    propButton.textContent = selected.propIcon + "  " + selected.prop;
+    activityButton.textContent = selected.actionIcon + "  " + selected.actionLabel;
+  }
+}
+
+const PET_MAP_ROUTES = [["home", "front-yard"], ["home", "back-garden"], ["back-garden", "pond"], ["back-garden", "orchard"]];
+
+/** Finds a connected route so Pip can walk along the paths instead of teleporting. */
+function petMapRoute(fromId, toId) {
+  const queue = [[fromId]];
+  const seen = new Set([fromId]);
+  while (queue.length) {
+    const route = queue.shift();
+    const last = route[route.length - 1];
+    if (last === toId) return route;
+    for (const edge of PET_MAP_ROUTES) {
+      const next = edge[0] === last ? edge[1] : edge[1] === last ? edge[0] : "";
+      if (next && !seen.has(next)) { seen.add(next); queue.push([...route, next]); }
+    }
+  }
+  return [fromId, toId];
 }
 
 function petCosmeticEquipped(pet, item) { return pet.equippedCosmetics[item.slot] === item.id; }
@@ -3212,11 +3340,50 @@ for (const button of document.querySelectorAll("[data-pet-shop-filter]")) {
   });
 }
 byId("pet-background-select").addEventListener("change", event => {
+  switchPetBackground(event.currentTarget.value);
+});
+byId("pet-home-map").addEventListener("click", event => {
+  const button = event.target.closest("[data-pet-location]");
+  if (!button) return;
+  const place = PET_LOCATIONS.find(item => item.id === button.dataset.petLocation);
+  if (!place) return;
   const pet = readPetState();
-  if (!PET_BACKGROUNDS.some(item => item.id === event.currentTarget.value)) return;
-  pet.background = event.currentTarget.value;
+  if (petTravel || pet.location === place.id) return;
+  const from = PET_LOCATIONS.some(item => item.id === pet.location) ? pet.location : "home";
+  const route = petMapRoute(from, place.id);
+  let distance = 0;
+  for (let i = 1; i < route.length; i++) {
+    const a = PET_LOCATIONS.find(item => item.id === route[i - 1]);
+    const b = PET_LOCATIONS.find(item => item.id === route[i]);
+    distance += Math.hypot(b.mapX - a.mapX, b.mapY - a.mapY);
+  }
+  petTravel = { from, to: place.id, route, startedAt: performance.now(), duration: Math.max(850, distance * 5.2) };
+  byId("pet-location-current").textContent = "Walking to " + place.name;
+  renderPetHomeMap(pet.location);
+});
+byId("pet-classic-scenes-toggle").addEventListener("click", () => {
+  const pet = readPetState();
+  pet.location = pet.location ? "" : "home";
   savePetState(pet);
   renderPet();
+});
+byId("pet-location-prop").addEventListener("click", () => {
+  const place = PET_LOCATIONS.find(item => item.id === readPetState().location);
+  if (!place) return;
+  petLocationPropId = place.id;
+  petLocationPropUntil = performance.now() + 2200;
+  byId("pet-location-prop").classList.add("is-activated");
+  window.setTimeout(() => byId("pet-location-prop").classList.remove("is-activated"), 460);
+  petReact(place.message);
+});
+byId("pet-location-play").addEventListener("click", () => {
+  const place = PET_LOCATIONS.find(item => item.id === readPetState().location);
+  if (!place || petTravel) return;
+  petActivity = place.action;
+  petActivityLocation = place.id;
+  petActivityStartedAt = performance.now();
+  petActivityUntil = petActivityStartedAt + (place.action === "swim" ? 6500 : 4200);
+  petReact(place.actionMessage);
 });
 byId("pet-shop-grid").addEventListener("click", event => {
   const button = event.target.closest("[data-pet-cosmetic]");
@@ -3242,11 +3409,96 @@ byId("pet-shop-grid").addEventListener("click", event => {
 
 const petSceneCanvas = byId("pet-scene");
 const petBackgroundCanvas = byId("pet-background");
+const petBackgroundTransitionCanvas = byId("pet-background-transition");
 const petFloatingCanvas = byId("pet-floating-scene");
 let petHovered = false;
 let petFloatingJumpUntil = 0;
 let petHappyUntil = 0;
 let petFloatingSpeechTimer = 0;
+let petSceneTransitionFrame = 0;
+let petSceneTransitionTimer = 0;
+let petSwipeStart = null;
+let petSwipeSuppressClickUntil = 0;
+
+/** Changes the saved scene and slides the outgoing scenery away in the travel direction. */
+function switchPetBackground(backgroundId, forcedDirection = 0) {
+  const nextIndex = PET_BACKGROUNDS.findIndex(item => item.id === backgroundId);
+  const pet = readPetState();
+  const currentIndex = PET_BACKGROUNDS.findIndex(item => item.id === pet.background);
+  if (nextIndex < 0 || nextIndex === currentIndex) return;
+
+  let direction = forcedDirection;
+  if (!direction) {
+    const forwardDistance = (nextIndex - currentIndex + PET_BACKGROUNDS.length) % PET_BACKGROUNDS.length;
+    direction = forwardDistance <= PET_BACKGROUNDS.length / 2 ? 1 : -1;
+  }
+
+  // Finish an in-flight transition before capturing the current scene for the next one.
+  window.cancelAnimationFrame(petSceneTransitionFrame);
+  window.clearTimeout(petSceneTransitionTimer);
+  petBackgroundTransitionCanvas.classList.remove("is-transitioning", "slides-left", "slides-right");
+  petBackgroundTransitionCanvas.style.removeProperty("transform");
+  petBackgroundTransitionCanvas.style.removeProperty("opacity");
+  petBackgroundTransitionCanvas.hidden = true;
+  drawPetCanvas(petBackgroundCanvas, performance.now(), true);
+
+  const transitionContext = petBackgroundTransitionCanvas.getContext("2d");
+  if (!transitionContext) return;
+  transitionContext.clearRect(0, 0, petBackgroundTransitionCanvas.width, petBackgroundTransitionCanvas.height);
+  transitionContext.drawImage(petBackgroundCanvas, 0, 0);
+
+  pet.background = backgroundId;
+  pet.location = "";
+  savePetState(pet);
+  renderPet();
+  drawPetCanvas(petBackgroundCanvas, performance.now(), true);
+
+  petBackgroundTransitionCanvas.hidden = false;
+  petBackgroundTransitionCanvas.getBoundingClientRect();
+  petSceneTransitionFrame = window.requestAnimationFrame(() => {
+    petBackgroundTransitionCanvas.classList.add("is-transitioning", direction > 0 ? "slides-left" : "slides-right");
+  });
+  petSceneTransitionTimer = window.setTimeout(() => {
+    petBackgroundTransitionCanvas.hidden = true;
+    petBackgroundTransitionCanvas.classList.remove("is-transitioning", "slides-left", "slides-right");
+  }, 460);
+}
+
+/** Keeps touch swipes and mouse drags available across the full scene stage. */
+const petStage = byId("pet-stage");
+petStage.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+  petSwipeStart = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+});
+window.addEventListener("pointerup", event => {
+  if (!petSwipeStart || petSwipeStart.pointerId !== event.pointerId) return;
+  const deltaX = event.clientX - petSwipeStart.x;
+  const deltaY = event.clientY - petSwipeStart.y;
+  petSwipeStart = null;
+  if (Math.abs(deltaX) < 48 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
+  const currentIndex = PET_BACKGROUNDS.findIndex(item => item.id === petVisualState?.background);
+  const direction = deltaX < 0 ? 1 : -1;
+  const nextIndex = (currentIndex + direction + PET_BACKGROUNDS.length) % PET_BACKGROUNDS.length;
+  petSwipeSuppressClickUntil = performance.now() + 450;
+  event.preventDefault();
+  switchPetBackground(PET_BACKGROUNDS[nextIndex].id, direction);
+});
+petStage.addEventListener("pointercancel", () => { petSwipeStart = null; });
+
+byId("pet-scene-previous").addEventListener("click", () => {
+  const currentIndex = PET_BACKGROUNDS.findIndex(item => item.id === petVisualState?.background);
+  const nextIndex = (currentIndex - 1 + PET_BACKGROUNDS.length) % PET_BACKGROUNDS.length;
+  switchPetBackground(PET_BACKGROUNDS[nextIndex].id, -1);
+});
+byId("pet-scene-next").addEventListener("click", () => {
+  const currentIndex = PET_BACKGROUNDS.findIndex(item => item.id === petVisualState?.background);
+  const nextIndex = (currentIndex + 1) % PET_BACKGROUNDS.length;
+  switchPetBackground(PET_BACKGROUNDS[nextIndex].id, 1);
+});
+byId("pet-scene-indicators").addEventListener("click", event => {
+  const indicator = event.target.closest("[data-pet-scene]");
+  if (indicator) switchPetBackground(indicator.dataset.petScene);
+});
 
 function petReact(message, surface = "page") {
   const bubble = byId(surface === "floating" ? "pet-floating-speech" : "pet-speech");
@@ -3338,6 +3590,174 @@ function drawPixelCloud(context, x, y, shade = "#f4fdff") {
   pixelRect(context, x, y + 4, 24, 6, shade);
   pixelRect(context, x + 4, y + 10, 16, 3, shade);
   pixelRect(context, x + 2, y + 8, 20, 3, "#d6f4ff");
+}
+
+/** Draws one of Pip's connected home-property locations in the same pixel style as the pet. */
+function drawPetHomeScene(context, time, location) {
+  pixelRect(context, 0, 0, 160, 120, "#b8eaff");
+  drawPixelCloud(context, 12 + Math.floor(time / 120) % 174 - 25, 12, "#f6fdff");
+  if (location === "home") {
+    pixelRect(context, 0, 0, 160, 73, "#f5dfb7"); pixelRect(context, 0, 72, 160, 4, "#a87957");
+    pixelRect(context, 0, 76, 160, 44, "#b98254");
+    for (let y = 82; y < 120; y += 12) pixelRect(context, 0, y, 160, 2, "#d49a62");
+    pixelRect(context, 15, 26, 35, 34, "#86553c"); pixelRect(context, 19, 30, 27, 26, "#85d6ec");
+    pixelRect(context, 31, 30, 3, 26, "#fff1cf"); pixelRect(context, 19, 41, 27, 3, "#fff1cf");
+    pixelRect(context, 111, 29, 27, 45, "#794b38"); pixelRect(context, 115, 33, 19, 41, "#bb8152"); pixelRect(context, 122, 51, 3, 3, "#ffe58b");
+    pixelRect(context, 66, 91, 30, 13, "#d2646d"); pixelRect(context, 70, 94, 22, 7, "#f6c17b");
+    pixelRect(context, 140, 62, 4, 8, "#a77747"); pixelRect(context, 139, 59, 6, 5, "#f8d978");
+  } else {
+    pixelRect(context, 0, 39, 160, 39, "#8ecf78"); pixelRect(context, 0, 74, 160, 46, "#69bd68");
+    pixelRect(context, 0, 73, 160, 5, "#a8dc7d");
+    if (location === "front-yard") {
+      pixelRect(context, 48, 20, 62, 43, "#f1cb93"); pixelRect(context, 44, 17, 70, 8, "#b85f49");
+      pixelRect(context, 56, 32, 15, 15, "#87d5e9"); pixelRect(context, 85, 32, 14, 31, "#80503c");
+      pixelRect(context, 74, 65, 15, 55, "#d3b27c"); pixelRect(context, 77, 67, 9, 53, "#ead4a5");
+      pixelRect(context, 0, 105, 64, 4, "#8b603f"); pixelRect(context, 97, 105, 63, 4, "#8b603f");
+      pixelRect(context, 17, 77, 5, 19, "#76513e"); pixelRect(context, 8, 65, 24, 17, "#45965b"); pixelRect(context, 11, 58, 18, 12, "#58aa67");
+      pixelRect(context, 126, 78, 17, 15, "#8b4a43"); pixelRect(context, 129, 74, 11, 8, "#d65f56"); pixelRect(context, 131, 80, 7, 5, "#fff0c9");
+      pixelRect(context, 136, 93, 3, 13, "#76513e");
+    } else if (location === "back-garden") {
+      pixelRect(context, 0, 39, 160, 6, "#8b6647");
+      for (let x = 6; x < 160; x += 22) pixelRect(context, x, 36, 3, 14, "#9a714f");
+      pixelRect(context, 13, 57, 45, 17, "#9c6845"); pixelRect(context, 16, 54, 39, 6, "#c68d58");
+      pixelRect(context, 18, 61, 34, 5, "#5ea84f"); pixelRect(context, 19, 68, 7, 4, "#f68dab"); pixelRect(context, 34, 67, 8, 5, "#ffd56f"); pixelRect(context, 47, 66, 6, 5, "#fff3da");
+      pixelRect(context, 102, 55, 39, 18, "#a36d47"); pixelRect(context, 105, 52, 33, 6, "#cc9360"); pixelRect(context, 111, 60, 18, 7, "#76bd55");
+      pixelRect(context, 127, 81, 13, 11, "#4f8e5c"); pixelRect(context, 130, 77, 8, 6, "#73b878"); pixelRect(context, 134, 77, 2, 5, "#d6eef6");
+      for (const [x, y, color] of [[71, 88, "#f79ab8"], [82, 78, "#fff0a2"], [94, 96, "#fff"]]) { pixelRect(context, x, y + 2, 3, 5, "#398951"); pixelRect(context, x - 1, y, 5, 3, color); }
+    } else if (location === "pond") {
+      pixelRect(context, 33, 54, 90, 42, "#647f65"); pixelRect(context, 38, 49, 80, 47, "#8a9b73");
+      pixelRect(context, 43, 54, 69, 36, "#4cbbd4"); pixelRect(context, 49, 58, 57, 27, "#6bd0df");
+      for (const [x, y] of [[43, 52], [61, 48], [92, 48], [108, 56], [115, 70], [103, 88], [72, 92], [48, 85], [37, 69]]) pixelRect(context, x, y, 8, 5, "#d9d4b4");
+      pixelRect(context, 56, 66, 11, 4, "#63b95d"); pixelRect(context, 59, 63, 5, 3, "#8adb74");
+      pixelRect(context, 84, 76, 9, 3, "#ee9867"); pixelRect(context, 91, 75, 4, 4, "#ee9867"); pixelRect(context, 86, 76, 2, 2, "#fff0d2");
+      pixelRect(context, 16, 81, 4, 18, "#76513e"); pixelRect(context, 8, 69, 22, 17, "#45965b"); pixelRect(context, 12, 61, 16, 12, "#58aa67");
+    } else if (location === "orchard") {
+      for (const x of [24, 68, 118]) {
+        pixelRect(context, x + 8, 66, 7, 39, "#81533b"); pixelRect(context, x, 47, 24, 25, "#399552");
+        pixelRect(context, x + 4, 39, 17, 20, "#56ac5c"); pixelRect(context, x + 8, 35, 10, 13, "#6cbd64");
+      }
+      for (const [x, y] of [[29, 53], [41, 62], [76, 48], [86, 59], [126, 53], [135, 63]]) {
+        pixelRect(context, x, y, 5, 6, "#dc5d4d"); pixelRect(context, x + 2, y - 2, 2, 2, "#4d8547");
+      }
+      pixelRect(context, 58, 96, 36, 10, "#946343"); pixelRect(context, 62, 99, 28, 5, "#d0644f");
+    }
+  }
+}
+
+/** Draws the connected top-down pixel map and animates Pip walking between places. */
+function drawPetHomeMapArt(time) {
+  const canvas = byId("pet-home-map-art");
+  if (!canvas) return;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.imageSmoothingEnabled = false;
+  context.clearRect(0, 0, 600, 270);
+  pixelRect(context, 0, 0, 600, 270, "#83cb70");
+  // Sparse ground details give the map a soft pixel texture without a loud checkerboard.
+  for (let y = 12; y < 270; y += 34) for (let x = 14; x < 600; x += 38) {
+    if ((x * 7 + y * 3) % 5 === 0) pixelRect(context, x, y, 4, 3, "#91d47b");
+    if ((x * 5 + y * 11) % 7 === 0) pixelRect(context, x + 13, y + 9, 2, 2, "#e5e99a");
+  }
+
+  // Four little stepping-stone paths join the house, yard, garden, pond, and orchard.
+  for (const [fromId, toId] of PET_MAP_ROUTES) {
+    const from = PET_LOCATIONS.find(place => place.id === fromId);
+    const to = PET_LOCATIONS.find(place => place.id === toId);
+    const dx = to.mapX - from.mapX;
+    const dy = to.mapY - from.mapY;
+    const steps = Math.ceil(Math.hypot(dx, dy) / 17);
+    for (let i = 0; i <= steps; i++) {
+      const progress = i / steps;
+      const x = from.mapX + dx * progress + Math.sin(progress * Math.PI) * (from.mapX === to.mapX ? 0 : (to.mapX > from.mapX ? -9 : 9));
+      const y = from.mapY + dy * progress;
+      pixelRect(context, x - 4, y - 3, 9, 6, "#b39164");
+      pixelRect(context, x - 3, y - 3, 7, 4, "#e4d0a6");
+    }
+  }
+
+  // Boundary fence and front gate.
+  pixelRect(context, 8, 8, 584, 5, "#80553a"); pixelRect(context, 8, 8, 5, 254, "#80553a"); pixelRect(context, 587, 8, 5, 254, "#80553a");
+  for (let x = 15; x < 285; x += 24) { pixelRect(context, x, 5, 4, 14, "#a9774d"); pixelRect(context, x, 253, 4, 13, "#a9774d"); }
+  for (let x = 325; x < 590; x += 24) { pixelRect(context, x, 5, 4, 14, "#a9774d"); pixelRect(context, x, 253, 4, 13, "#a9774d"); }
+  for (let y = 20; y < 250; y += 24) { pixelRect(context, 5, y, 14, 4, "#a9774d"); pixelRect(context, 581, y, 14, 4, "#a9774d"); }
+
+  // Pond, stepping stones, and lily pads in the back-left corner.
+  pixelRect(context, 48, 62, 98, 46, "#687c57"); pixelRect(context, 55, 57, 84, 54, "#d4c49b");
+  pixelRect(context, 63, 63, 69, 42, "#56bcd1"); pixelRect(context, 69, 67, 56, 32, "#7bd4df");
+  pixelRect(context, 77, 78, 15, 5, "#58a959"); pixelRect(context, 81, 74, 7, 4, "#8fd575");
+  pixelRect(context, 102, 91, 12, 4, "#e8806a"); pixelRect(context, 111, 90, 4, 5, "#e8806a");
+  for (const [x, y] of [[54, 67], [70, 56], [112, 57], [132, 73], [125, 99], [83, 108], [57, 95]]) pixelRect(context, x, y, 9, 6, "#eee1bd");
+
+  // The rear flower and vegetable beds sit directly behind the cottage.
+  pixelRect(context, 235, 22, 133, 49, "#79563b"); pixelRect(context, 240, 25, 123, 40, "#6db95f");
+  pixelRect(context, 244, 29, 50, 14, "#a77650"); pixelRect(context, 300, 29, 56, 14, "#a77650");
+  pixelRect(context, 248, 33, 42, 6, "#df82ac"); pixelRect(context, 304, 33, 48, 6, "#e5c45a");
+  for (const [x, y, color] of [[249, 51, "#f48caf"], [263, 53, "#fff0a7"], [277, 50, "#fff"], [311, 51, "#f48caf"], [330, 52, "#fff0a7"], [347, 51, "#fff"]]) {
+    pixelRect(context, x, y + 3, 3, 7, "#38874d"); pixelRect(context, x - 2, y, 7, 4, color);
+  }
+  pixelRect(context, 225, 18, 152, 3, "#9f704b");
+  for (let x = 231; x < 377; x += 24) pixelRect(context, x, 14, 3, 10, "#9f704b");
+
+  // A readable tiled cottage in the middle anchors the property.
+  pixelRect(context, 245, 91, 111, 75, "#77503d"); pixelRect(context, 251, 94, 99, 65, "#f2d1a0");
+  pixelRect(context, 240, 88, 121, 13, "#a94e43"); pixelRect(context, 249, 80, 103, 12, "#c25a48");
+  pixelRect(context, 257, 84, 18, 7, "#df7960"); pixelRect(context, 287, 84, 18, 7, "#df7960"); pixelRect(context, 317, 84, 18, 7, "#df7960");
+  pixelRect(context, 264, 111, 18, 15, "#7cc8d7"); pixelRect(context, 319, 111, 18, 15, "#7cc8d7");
+  pixelRect(context, 271, 111, 3, 15, "#fff1cf"); pixelRect(context, 326, 111, 3, 15, "#fff1cf");
+  pixelRect(context, 291, 124, 19, 35, "#80523a"); pixelRect(context, 304, 140, 3, 3, "#f4d374");
+  pixelRect(context, 285, 158, 31, 6, "#d6bc8c"); pixelRect(context, 280, 164, 41, 6, "#e7d1a4");
+
+  // Front yard gate, mailbox, apple orchard, and tiny shrubs.
+  pixelRect(context, 274, 255, 50, 5, "#80553a"); pixelRect(context, 280, 251, 5, 15, "#a9774d"); pixelRect(context, 312, 251, 5, 15, "#a9774d");
+  pixelRect(context, 360, 207, 8, 17, "#80553a"); pixelRect(context, 354, 199, 21, 14, "#cf6255"); pixelRect(context, 358, 201, 13, 6, "#fff0ca");
+  for (const [x, y] of [[430, 63], [480, 58], [536, 68]]) {
+    pixelRect(context, x + 9, y + 18, 7, 31, "#80543a"); pixelRect(context, x, y + 2, 26, 23, "#348c4c");
+    pixelRect(context, x + 5, y - 4, 19, 19, "#53a957"); pixelRect(context, x + 9, y - 9, 12, 12, "#70bc61");
+    for (const [ax, ay] of [[x + 5, y + 7], [x + 18, y + 14], [x + 12, y - 1]]) { pixelRect(context, ax, ay, 5, 6, "#dc5949"); pixelRect(context, ax + 2, ay - 2, 2, 2, "#477e42"); }
+  }
+  pixelRect(context, 390, 213, 32, 15, "#99623e"); pixelRect(context, 394, 210, 24, 6, "#cf8050");
+  for (const [x, y] of [[38, 180], [126, 201], [457, 170], [552, 190], [202, 220], [395, 58]]) {
+    pixelRect(context, x + 5, y + 8, 4, 9, "#43874b"); pixelRect(context, x, y, 14, 12, "#58a861");
+  }
+
+  let position = null;
+  if (petTravel) {
+    const route = petTravel.route.map(id => PET_LOCATIONS.find(place => place.id === id));
+    const lengths = [];
+    let totalLength = 0;
+    for (let i = 1; i < route.length; i++) {
+      const length = Math.hypot(route[i].mapX - route[i - 1].mapX, route[i].mapY - route[i - 1].mapY);
+      lengths.push(length); totalLength += length;
+    }
+    const progress = Math.min(1, (time - petTravel.startedAt) / petTravel.duration);
+    let distance = totalLength * progress;
+    let segment = 0;
+    while (segment < lengths.length - 1 && distance > lengths[segment]) distance -= lengths[segment++];
+    const start = route[segment]; const end = route[segment + 1];
+    const part = lengths[segment] ? Math.min(1, distance / lengths[segment]) : 1;
+    position = { x: start.mapX + (end.mapX - start.mapX) * part, y: start.mapY + (end.mapY - start.mapY) * part };
+    petMapWalking = true;
+    if (progress >= 1) {
+      const destination = petTravel.to;
+      petTravel = null;
+      petMapWalking = false;
+      const pet = readPetState(); pet.location = destination;
+      savePetState(pet); renderPet();
+      const place = PET_LOCATIONS.find(item => item.id === destination);
+      petReact("We made it to " + place.name + "! 🐾");
+    }
+  } else {
+    petMapWalking = false;
+    const place = PET_LOCATIONS.find(item => item.id === petVisualState?.location);
+    if (place) position = { x: place.mapX, y: place.mapY };
+  }
+  if (position) {
+    context.save();
+    const scale = .19;
+    context.translate(position.x - 80 * scale, position.y - 60 * scale);
+    drawPixelRedPanda(context, time, scale, false);
+    context.restore();
+  }
 }
 
 function drawPixelLandscape(context, time, backgroundId) {
@@ -3443,13 +3863,219 @@ function drawPixelLandscape(context, time, backgroundId) {
   }
 }
 
+/** Gives the pet a scene-specific routine instead of repeating the same idle movement everywhere. */
+function petWanderMotion(time) {
+  const location = petVisualState?.location;
+  const activity = petActivityLocation === location && time < petActivityUntil ? petActivity : "";
+  const smoothstep = value => { const progress = Math.max(0, Math.min(1, value)); return progress * progress * (3 - 2 * progress); };
+  const activityBlend = activity ? Math.min(
+    smoothstep((time - petActivityStartedAt) / 380),
+    smoothstep((petActivityUntil - time) / 620)
+  ) : 0;
+  if (location === "pond" && activity === "swim") {
+    const idleX = Math.sin(time / 1800) * 3;
+    const idleHop = Math.max(0, Math.sin(time / 1200)) * -3;
+    const swimX = Math.sin((time - petActivityStartedAt) / 520) * 12;
+    const swimHop = -8 + Math.sin(time / 390) * 1.5;
+    return {
+      x: idleX + (swimX - idleX) * activityBlend,
+      walking: false,
+      hop: idleHop + (swimHop - idleHop) * activityBlend,
+      swimming: true,
+      swimBlend: activityBlend
+    };
+  }
+  if (location === "front-yard" && activity === "fetch") {
+    const phase = Math.min(1, (time - petActivityStartedAt) / (petActivityUntil - petActivityStartedAt));
+    const idleX = Math.sin(time / 1300) * 7;
+    const fetchX = Math.sin(phase * Math.PI * 2) * 22;
+    return { x: idleX + (fetchX - idleX) * activityBlend, walking: true, walkBlend: 1, hop: -Math.max(0, Math.sin(time / 360)) * 1.4 * activityBlend };
+  }
+  if (location === "home" && activity === "nap") return { x: 0, walking: false, hop: 0 };
+  if (location === "home") return { x: 0, walking: false, hop: 0 };
+  if (location === "front-yard") return { x: Math.sin(time / 1300) * 7, walking: true, hop: 0 };
+  if (location === "back-garden") return { x: Math.sin(time / 1700) * 5, walking: false, hop: -Math.max(0, Math.sin(time / 1500)) * 2 };
+  if (location === "pond") return { x: Math.sin(time / 1800) * 3, walking: false, hop: Math.max(0, Math.sin(time / 1200)) * -3 };
+  if (location === "orchard") return { x: Math.sin(time / 1200) * 6, walking: true, hop: 0 };
+  const scene = petVisualState?.background || "background-meadow";
+  if (scene === "background-sunset") {
+    const phase = time % 16000;
+    const reachingForFirefly = phase > 6200 && phase < 8200;
+    return {
+      x: Math.sin(time / 1500) * 3,
+      walking: false,
+      hop: reachingForFirefly ? -Math.sin((phase - 6200) / 2000 * Math.PI) * 7 : 0,
+      reachingForFirefly
+    };
+  }
+  if (scene === "background-cherry") {
+    const phase = time % 12000;
+    const catchingPetal = phase > 6500 && phase < 8300;
+    return {
+      x: Math.sin(time / 1800) * 7,
+      walking: false,
+      hop: catchingPetal ? -Math.sin((phase - 6500) / 1800 * Math.PI) * 5 : 0,
+      catchingPetal
+    };
+  }
+  if (scene === "background-night") return { x: 0, walking: false, hop: 0 };
+  if (scene === "background-snow") {
+    const phase = time % 16000;
+    const snowHop = phase > 7800 && phase < 9600;
+    return {
+      x: Math.sin(time / 2200) * 5,
+      walking: phase > 2500 && phase < 6200,
+      hop: snowHop ? -Math.sin((phase - 7800) / 1800 * Math.PI) * 9 : 0,
+      snowHop
+    };
+  }
+  if (scene === "background-starlight") {
+    return { x: Math.sin(time / 2100) * 6, walking: false, hop: -Math.sin(time / 920) * 3 };
+  }
+
+  const phase = time % 18000;
+  const ease = progress => {
+    const value = Math.max(0, Math.min(1, progress));
+    return value * value * (3 - 2 * value);
+  };
+  if (phase < 2500) return { x: 0, walking: false, hop: 0 };
+  if (phase < 5500) return { x: 16 * ease((phase - 2500) / 3000), walking: true, hop: 0 };
+  if (phase < 7500) return { x: 16, walking: false, hop: 0 };
+  if (phase < 11500) return { x: 16 - 30 * ease((phase - 7500) / 4000), walking: true, hop: 0 };
+  if (phase < 14500) return { x: -14 + 14 * ease((phase - 11500) / 3000), walking: true, hop: 0 };
+  return { x: 0, walking: false, hop: 0 };
+}
+
+/** Shows a gentle scene-specific speech bubble while the learner visits the pet page. */
+function announcePetSceneMoment(time) {
+  if (!user || currentPage !== "pet") {
+    petSceneMomentKey = "";
+    return;
+  }
+  const scene = petVisualState?.location || petVisualState?.background || "background-meadow";
+  const cycle = Math.floor(time / 30000);
+  const key = scene + ":" + cycle;
+  if (key === petSceneMomentKey) return;
+  petSceneMomentKey = key;
+  const moments = {
+    home: ["Home sweet home! I saved you a sunny spot 🏠", "I can hear the garden birds from my window 🐦"],
+    "front-yard": ["I'm going to see what's in the mailbox! 📮", "The front yard is lovely today 🌼"],
+    "back-garden": ["The flowers are growing so well! 🌷", "I think I spotted a tiny ladybug 🐞"],
+    pond: ["The koi are making little ripples 🐟", "This pond is such a peaceful place 💧"],
+    orchard: ["I wonder if the apples are ripe yet 🍎", "The orchard smells sweet today 🌳"],
+    "background-meadow": ["A butterfly! I'm going to catch it! 🦋", "The meadow smells like flowers today 🌼"],
+    "background-sunset": ["Look, a firefly is dancing near the trees! ✨", "I love this cozy sunset 🌇"],
+    "background-cherry": ["A cherry blossom petal! I almost caught it 🌸", "Let's rest under the blossoms for a moment 🌸"],
+    "background-snow": ["A snowflake tickled my nose! ❄️", "I'm making tiny pawprints in the snow 🐾"],
+    "background-night": ["The stars are out. Maybe I should take a little nap... 🌙", "Shh... I'm dreaming about tomorrow's adventures 💤"],
+    "background-starlight": ["I found a little sparkle among the stars! ✨", "This place feels like a dream 💫"]
+  };
+  const choices = moments[scene] || moments["background-meadow"];
+  petReact(choices[cycle % choices.length]);
+}
+
+/** Draws small pixel effects that make each scenery feel like its own place. */
+function drawPetSceneEvent(context, time) {
+  const location = PET_LOCATIONS.find(item => item.id === petVisualState?.location);
+  if (location) {
+    const activity = petActivityLocation === location.id && time < petActivityUntil ? petActivity : "";
+    if (activity === "swim") {
+      const phase = Math.floor(time / 170) % 2;
+      pixelRect(context, 53 + phase * 4, 96, 19, 2, "#e0ffff"); pixelRect(context, 89 - phase * 3, 102, 16, 2, "#8ce3ef");
+      pixelRect(context, 107 + phase * 2, 86, 3, 4, "#d7ffff"); pixelRect(context, 108 + phase * 2, 83, 2, 3, "#d7ffff");
+    } else if (activity === "fetch") {
+      const progress = Math.min(1, (time - petActivityStartedAt) / (petActivityUntil - petActivityStartedAt));
+      const ballX = 35 + (1 - Math.abs(progress * 2 - 1)) * 82;
+      pixelRect(context, ballX - 4, 100, 8, 8, "#f4c64d"); pixelRect(context, ballX - 2, 98, 4, 2, "#f4c64d");
+      pixelRect(context, ballX - 2, 103, 4, 2, "#fff3ce");
+    } else if (activity === "nap") {
+      const z = Math.floor(time / 460) % 2;
+      pixelRect(context, 103, 44 - z * 3, 5, 2, "#8c86c8"); pixelRect(context, 107, 41 - z * 3, 3, 2, "#8c86c8");
+    } else if (activity === "ladybugs") {
+      const x = 105 + Math.floor((time - petActivityStartedAt) / 240) % 13;
+      pixelRect(context, x, 86, 5, 5, "#e85855"); pixelRect(context, x + 2, 85, 2, 2, "#33423a");
+      pixelRect(context, x + 1, 88, 1, 1, "#fff"); pixelRect(context, x + 4, 90, 1, 1, "#fff");
+    } else if (activity === "pick-apple") {
+      const drop = Math.min(1, (time - petActivityStartedAt) / 950);
+      pixelRect(context, 111, 39 + drop * 39, 7, 7, "#d84d45"); pixelRect(context, 114, 37 + drop * 39, 2, 3, "#4c8d4d");
+    }
+    if (time < petLocationPropUntil && location.id === petLocationPropId) {
+      const [x, y] = location.point;
+      const sparkle = Math.floor(time / 120) % 2 ? "#fff3a3" : "#fff";
+      pixelRect(context, x - 5, y - 2, 3, 3, sparkle); pixelRect(context, x + 5, y + 2, 3, 3, sparkle);
+      pixelRect(context, x, y - 6, 2, 3, sparkle); pixelRect(context, x + 1, y + 7, 2, 3, sparkle);
+    }
+    return;
+  }
+  const scene = petVisualState?.background || "background-meadow";
+  if (scene === "background-meadow") {
+    const x = 111 + Math.sin(time / 630) * 16;
+    const y = 47 + Math.sin(time / 390) * 5;
+    pixelRect(context, x - 4, y, 4, 3, "#ffe89a"); pixelRect(context, x + 3, y - 2, 4, 4, "#f5a8bd");
+    pixelRect(context, x, y, 2, 5, "#83514b"); pixelRect(context, x - 2, y + 4, 6, 2, "#fff8d8");
+  } else if (scene === "background-sunset") {
+    const phase = time % 4800;
+    const x = 120 + Math.sin(time / 1100) * 14;
+    const y = 67 + Math.cos(time / 790) * 8;
+    if (phase < 3100) {
+      const glow = Math.floor(time / 180) % 2 ? "#fff0a3" : "#ffc96e";
+      pixelRect(context, x, y, 3, 3, glow); pixelRect(context, x - 3, y + 1, 2, 2, "#fff0a3");
+      pixelRect(context, x + 4, y + 1, 2, 2, "#fff0a3"); pixelRect(context, x + 1, y - 3, 2, 2, "#fff0a3");
+    }
+  } else if (scene === "background-cherry") {
+    if (petWanderMotion(time).catchingPetal) {
+      pixelRect(context, 78, 39, 4, 2, "#ffd4e3"); pixelRect(context, 80, 37, 2, 2, "#fff0f6");
+      pixelRect(context, 74, 43, 2, 2, "#f7a7c5"); pixelRect(context, 86, 41, 2, 2, "#f7a7c5");
+    }
+  } else if (scene === "background-snow") {
+    const phase = time % 5200;
+    const step = Math.floor(phase / 720);
+    for (let i = 0; i < 4; i++) {
+      const age = (step + i) % 4;
+      const x = 47 + age * 11;
+      const y = 106 - age * 2;
+      pixelRect(context, x, y, 3, 2, "#83b8cc"); pixelRect(context, x + 4, y + 2, 3, 2, "#83b8cc");
+    }
+    const flakeX = 47 + Math.floor(phase / 38) % 67;
+    const flakeY = 42 + Math.floor(phase / 90) % 29;
+    pixelRect(context, flakeX, flakeY, 3, 3, "#fff"); pixelRect(context, flakeX - 2, flakeY + 1, 7, 1, "#e9f8ff");
+  } else if (scene === "background-night") {
+    const twinkle = Math.floor(time / 420) % 2 ? "#fff1a8" : "#cbdcff";
+    pixelRect(context, 111, 37, 2, 7, twinkle); pixelRect(context, 108, 40, 8, 2, twinkle);
+    if (time % 18000 > 15100 && time % 18000 < 17600) {
+      pixelRect(context, 106, 32, 5, 2, "#d5d8ff"); pixelRect(context, 110, 29, 4, 2, "#d5d8ff");
+    }
+  } else if (scene === "background-starlight") {
+    const sparkle = time % 700 < 350 ? "#fff3b5" : "#d8c7ff";
+    for (const [x, y] of [[48, 51], [111, 59], [104, 84]]) {
+      pixelRect(context, x, y + 2, 2, 5, sparkle); pixelRect(context, x - 2, y + 3, 6, 2, sparkle);
+    }
+  }
+}
+
 function drawPixelRedPanda(context, time, scale = 1, isFloating = false) {
   const floatingHovered = isFloating && petHovered;
   const jumping = isFloating && time < petFloatingJumpUntil;
   const jumpProgress = jumping ? 1 - (petFloatingJumpUntil - time) / 850 : 0;
   const hoverHop = floatingHovered ? Math.abs(Math.sin(time / 270)) * 10 : 0;
-  const hop = floatingHovered ? -hoverHop : jumping ? -Math.sin(Math.max(0, jumpProgress) * Math.PI) * 9 : Math.sin(time / 450) * .8;
-  const sleeping = !floatingHovered && time % 18000 > 15100 && time % 18000 < 17600 && time > petHappyUntil;
+  const wandering = petWanderMotion(time);
+  if (isFloating) {
+    wandering.x *= .35;
+    wandering.walking = false;
+  }
+  const walkStep = (wandering.walking || petMapWalking) ? -Math.abs(Math.sin(time / 150)) * 1.7 * (wandering.walkBlend ?? 1) : 0;
+  const sceneHop = wandering.hop || 0;
+  const activeActivity = petActivityLocation === petVisualState?.location && time < petActivityUntil ? petActivity : "";
+  const swimBlend = !isFloating ? (wandering.swimBlend ?? (activeActivity === "swim" ? 1 : 0)) : 0;
+  const swimming = swimBlend > .03;
+  const careAction = time < petCareActionUntil ? petCareAction : "";
+  const careElapsed = careAction ? 2600 - (petCareActionUntil - time) : 0;
+  const careNod = careAction === "food" ? Math.abs(Math.sin(careElapsed / 165 * Math.PI)) * 2
+    : careAction === "water" ? Math.abs(Math.sin(careElapsed / 340 * Math.PI)) * 2.5 : 0;
+  const hop = swimming ? sceneHop : floatingHovered ? -hoverHop : jumping ? -Math.sin(Math.max(0, jumpProgress) * Math.PI) * 9
+    : sceneHop + Math.sin(time / 450) * .8 + walkStep + careNod;
+  const sleeping = !floatingHovered && (activeActivity === "nap" || (petVisualState?.background === "background-night"
+    && time % 18000 > 15100 && time % 18000 < 17600 && time > petHappyUntil));
   const happyMode = (petVisualState?.happiness ?? 0) >= 60;
   const happy = time < petHappyUntil || happyMode;
   const blink = time % 5100 > 4950;
@@ -3466,8 +4092,15 @@ function drawPixelRedPanda(context, time, scale = 1, isFloating = false) {
   context.translate(80, 60);
   context.scale(scale, scale);
   context.translate(-80, -60);
-  context.translate(0, hop);
+  context.translate(wandering.x, hop);
+  context.globalAlpha = 1 - swimBlend;
   pixelRect(context, 60, 108, 42, 4, "#469e61");
+  context.globalAlpha = swimBlend;
+  if (swimBlend > 0) {
+    const ripple = Math.floor(time / 130) % 2 ? "#a7eff2" : "#e5ffff";
+    pixelRect(context, 61, 104, 37, 2, ripple); pixelRect(context, 67, 109, 25, 2, "#65c8d9");
+  }
+  context.globalAlpha = 1;
 
   // Ringed red-panda tail, warm coat, and clear cream-white paws.
   if (backpack || set?.style === "astronaut") {
@@ -3632,6 +4265,23 @@ function drawPixelRedPanda(context, time, scale = 1, isFloating = false) {
     pixelRect(context, 112, 43, 5, 7, "#6ccaf0"); pixelRect(context, 113, 42, 3, 2, "#6ccaf0");
     pixelRect(context, 116, 46, 2, 2, "#d0f6ff");
   }
+  if (careAction) {
+    // A little bowl and reaching paw make feeding and watering visible in the pixel scene.
+    pixelRect(context, 97, 88, 10, 4, "#ed603c");
+    pixelRect(context, 103, 90, 5, 4, "#fff8e4");
+    pixelRect(context, 106, 99, 17, 5, careAction === "food" ? "#b65f42" : "#6d9db9");
+    pixelRect(context, 108, 98, 13, 3, careAction === "food" ? "#ed9671" : "#d9f5ff");
+    if (careAction === "food") {
+      pixelRect(context, 112, 95, 6, 4, "#f3b94f"); pixelRect(context, 114, 94, 2, 2, "#69a85e");
+      if (Math.floor(careElapsed / 220) % 2 === 0) {
+        pixelRect(context, 101, 79, 2, 2, "#f3b94f"); pixelRect(context, 106, 83, 2, 2, "#f3b94f");
+      }
+    } else {
+      pixelRect(context, 111, 98, 8, 2, "#72cbe8");
+      const dropletY = 81 + Math.floor(careElapsed / 180) % 4;
+      pixelRect(context, 101, dropletY, 3, 4, "#79d8f0"); pixelRect(context, 102, dropletY - 2, 2, 3, "#b5efff");
+    }
+  }
   context.restore();
 }
 
@@ -3644,11 +4294,13 @@ function drawPetCanvas(canvas, timestamp, withLandscape) {
   if (withLandscape) {
     context.save();
     context.scale(canvas.width / 160, canvas.height / 120);
-    drawPixelLandscape(context, timestamp, petVisualState?.background);
+    if (petVisualState?.location) drawPetHomeScene(context, timestamp, petVisualState.location);
+    else drawPixelLandscape(context, timestamp, petVisualState?.background);
     context.restore();
     return;
   }
   drawPixelRedPanda(context, timestamp, 1, canvas === petFloatingCanvas);
+  if (canvas === petSceneCanvas) drawPetSceneEvent(context, timestamp);
 }
 
 function animatePetScenes(timestamp) {
@@ -3656,6 +4308,8 @@ function animatePetScenes(timestamp) {
     drawPetCanvas(petBackgroundCanvas, timestamp, true);
     drawPetCanvas(petSceneCanvas, timestamp, false);
     drawPetCanvas(petFloatingCanvas, timestamp, false);
+    drawPetHomeMapArt(timestamp);
+    announcePetSceneMoment(timestamp);
   }
   window.requestAnimationFrame(animatePetScenes);
 }
@@ -3666,8 +4320,10 @@ function petPointerMove(event, canvas) {
   if (!rect.width || !rect.height) return;
   const x = (event.clientX - rect.left) / rect.width * 160;
   const y = (event.clientY - rect.top) / rect.height * 120;
+  const roamOffset = petWanderMotion(performance.now()).x;
+  const petX = x - roamOffset * (canvas === petFloatingCanvas ? .35 : 1);
   const scale = 1;
-  const overPanda = x >= 80 - 25 * scale && x <= 80 + 48 * scale
+  const overPanda = petX >= 80 - 25 * scale && petX <= 80 + 48 * scale
     && y >= 60 - 35 * scale && y <= 60 + 50 * scale;
   if (canvas === petFloatingCanvas) {
     if (overPanda && !petHovered) petFloatingJumpUntil = performance.now() + 850;
@@ -3687,6 +4343,7 @@ for (const canvas of [petSceneCanvas, petFloatingCanvas]) {
   canvas.addEventListener("pointerleave", () => petPointerLeave(canvas));
 }
 petSceneCanvas.addEventListener("click", event => {
+  if (performance.now() < petSwipeSuppressClickUntil) return;
   if (petPointerMove(event, petSceneCanvas)) petTalk("page");
 });
 petSceneCanvas.addEventListener("keydown", petCanvasKeydown);
@@ -3703,6 +4360,8 @@ function usePetSupply(supply) {
     pet.water--;
     pet.happiness = Math.min(100, pet.happiness + 12);
   }
+  petCareAction = supply;
+  petCareActionUntil = performance.now() + 2600;
   savePetState(pet);
   renderPet();
   petReact(supply === "food" ? "Yum! Thanks for the snack! 😊" : "Ahh, so refreshing! 💧😊");
@@ -3715,10 +4374,18 @@ byId("pet-name-form").addEventListener("submit", event => {
   if (!name) { input.focus(); return; }
   const pet = readPetState();
   pet.name = name;
-  savePetState(pet);
+  const saved = savePetState(pet);
+  const nameStatus = byId("pet-name-save-status");
+  nameStatus.hidden = false;
+  nameStatus.textContent = saved
+    ? "Saved as “" + name + "” for this account in this browser."
+    : "The browser could not save this name. Check that site storage is enabled.";
+  nameStatus.classList.toggle("is-error", !saved);
+  if (!saved) return;
   renderPet();
   petReact("Nice to meet you properly! I'm " + name + "! 🐾");
 });
+byId("pet-name-input").addEventListener("input", () => { byId("pet-name-save-status").hidden = true; });
 byId("feed-pet").addEventListener("click", () => usePetSupply("food"));
 byId("water-pet").addEventListener("click", () => usePetSupply("water"));
 
