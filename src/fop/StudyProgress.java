@@ -88,6 +88,7 @@ final class StudyProgress {
         }
         return "{\"id\":" + quote(attempt.getAttemptId()) + ",\"topic\":" + quote(attempt.getTopic())
                 + ",\"score\":" + attempt.getScore() + ",\"total\":" + attempt.getTotalQuestions()
+                + ",\"completedAt\":" + attempt.getCompletedAt()
                 + ",\"mistakes\":" + mistakes.append(']') + ",\"reviews\":" + reviews.append(']') + "}";
     }
 }

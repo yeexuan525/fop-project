@@ -3,12 +3,16 @@ package fop;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import java.util.zip.InflaterInputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -45,6 +49,10 @@ final class LearningMaterial {
         }
         if (data.length > FILE_LIMIT) throw new InvalidQuizInputException("The file exceeds the 10 MB upload limit.");
         if (extension.equals("txt")) return validate(new String(data, StandardCharsets.UTF_8));
+        if (extension.equals("pdf")) {
+            if (!isPdf(data)) throw new InvalidQuizInputException("This file does not have a valid PDF header.");
+            return readPdfText(data);
+        }
         if (!extension.equals("docx") && !extension.equals("pptx")) {
             throw new InvalidQuizInputException("Choose a PDF, DOCX, PPTX or TXT file.");
         }
@@ -485,5 +493,111 @@ final class LearningMaterial {
         if (text.isBlank()) throw new InvalidQuizInputException("No readable text was found. Try a text-based PDF or paste the text.");
         if (text.length() > TEXT_LIMIT) throw new InvalidQuizInputException("The material has over 150,000 characters. Upload a shorter extract.");
         return text.strip();
+    }
+
+    /** Extracts selectable text from common PDF content streams for topic search. */
+    private static String readPdfText(byte[] data) throws InvalidQuizInputException {
+        String source = new String(data, StandardCharsets.ISO_8859_1);
+        StringBuilder text = new StringBuilder();
+        int cursor = 0;
+        int decodedBytes = 0;
+        while (cursor < source.length() && text.length() < TEXT_LIMIT) {
+            int streamAt = source.indexOf("stream", cursor);
+            if (streamAt < 0) {
+                appendPdfText(source.substring(cursor), text);
+                break;
+            }
+            appendPdfText(source.substring(cursor, streamAt), text);
+            int bodyAt = streamAt + 6;
+            if (bodyAt < source.length() && source.charAt(bodyAt) == '\r') bodyAt++;
+            if (bodyAt < source.length() && source.charAt(bodyAt) == '\n') bodyAt++;
+            int endAt = source.indexOf("endstream", bodyAt);
+            if (endAt < 0) break;
+            int bodyEnd = endAt;
+            while (bodyEnd > bodyAt && (source.charAt(bodyEnd - 1) == '\r' || source.charAt(bodyEnd - 1) == '\n')) bodyEnd--;
+            String dictionary = source.substring(Math.max(0, source.lastIndexOf("<<", streamAt)), streamAt);
+            byte[] stream = Arrays.copyOfRange(data, bodyAt, bodyEnd);
+            if (dictionary.contains("/FlateDecode") && !dictionary.contains("/Subtype /Image")
+                    && decodedBytes < 16 * 1024 * 1024) {
+                try (InputStream inflater = new InflaterInputStream(new ByteArrayInputStream(stream));
+                        ByteArrayOutputStream decoded = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = inflater.read(buffer)) != -1) {
+                        if (decoded.size() + count > 8 * 1024 * 1024
+                                || decodedBytes + decoded.size() + count > 16 * 1024 * 1024) break;
+                        decoded.write(buffer, 0, count);
+                    }
+                    decodedBytes += decoded.size();
+                    appendPdfText(decoded.toString(StandardCharsets.ISO_8859_1), text);
+                } catch (IOException ignored) {
+                    // Skip unreadable/compressed image streams and keep searching other pages.
+                }
+            } else {
+                appendPdfText(new String(stream, StandardCharsets.ISO_8859_1), text);
+            }
+            cursor = endAt + "endstream".length();
+        }
+        return validate(text.toString());
+    }
+
+    private static void appendPdfText(String source, StringBuilder output) throws InvalidQuizInputException {
+        Pattern literal = Pattern.compile("\\(((?:\\\\.|[^\\\\)])*)\\)\\s*Tj", Pattern.DOTALL);
+        Matcher direct = literal.matcher(source);
+        while (direct.find() && output.length() < TEXT_LIMIT) append(output, unescapePdfLiteral(direct.group(1)) + " ");
+
+        Pattern array = Pattern.compile("\\[((?:[^\\]]|\\\\\\])*)\\]\\s*TJ", Pattern.DOTALL);
+        Matcher arrays = array.matcher(source);
+        Pattern value = Pattern.compile("\\(((?:\\\\.|[^\\\\)])*)\\)|<([0-9A-Fa-f\\s]{4,})>");
+        while (arrays.find() && output.length() < TEXT_LIMIT) {
+            Matcher values = value.matcher(arrays.group(1));
+            while (values.find() && output.length() < TEXT_LIMIT) {
+                String content = values.group(1) != null ? unescapePdfLiteral(values.group(1)) : decodePdfHex(values.group(2));
+                append(output, content);
+            }
+            append(output, " ");
+        }
+
+        Pattern hex = Pattern.compile("<([0-9A-Fa-f\\s]{4,})>\\s*Tj");
+        Matcher hexStrings = hex.matcher(source);
+        while (hexStrings.find() && output.length() < TEXT_LIMIT) append(output, decodePdfHex(hexStrings.group(1)) + " ");
+    }
+
+    private static String unescapePdfLiteral(String literal) {
+        StringBuilder result = new StringBuilder(literal.length());
+        for (int i = 0; i < literal.length(); i++) {
+            char current = literal.charAt(i);
+            if (current != '\\' || i + 1 >= literal.length()) { result.append(current); continue; }
+            char escaped = literal.charAt(++i);
+            switch (escaped) {
+                case 'n' -> result.append('\n');
+                case 'r' -> result.append('\r');
+                case 't' -> result.append('\t');
+                case 'b' -> result.append('\b');
+                case 'f' -> result.append('\f');
+                case '\n' -> { }
+                case '\r' -> { if (i + 1 < literal.length() && literal.charAt(i + 1) == '\n') i++; }
+                default -> {
+                    if (escaped >= '0' && escaped <= '7') {
+                        int value = escaped - '0';
+                        for (int digits = 1; digits < 3 && i + 1 < literal.length()
+                                && literal.charAt(i + 1) >= '0' && literal.charAt(i + 1) <= '7'; digits++) value = value * 8 + literal.charAt(++i) - '0';
+                        result.append((char) (value & 0xff));
+                    } else result.append(escaped);
+                }
+            }
+        }
+        return result.toString();
+    }
+
+    private static String decodePdfHex(String hex) {
+        String digits = hex.replaceAll("\\s", "");
+        if ((digits.length() & 1) != 0) digits += "0";
+        byte[] bytes = new byte[digits.length() / 2];
+        for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) Integer.parseInt(digits.substring(i * 2, i * 2 + 2), 16);
+        if (bytes.length > 1 && (bytes[0] & 0xff) == 0xfe && (bytes[1] & 0xff) == 0xff) {
+            return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16BE);
+        }
+        return new String(bytes, StandardCharsets.ISO_8859_1);
     }
 }

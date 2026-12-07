@@ -69,6 +69,40 @@ public class AIHelper {
         }
     }
 
+    /** Summarizes saved material with Gemini without changing tutor settings or logging file contents. */
+    public String summarizeForVideo(String prompt, byte[] attachment, String mimeType) throws AIServiceException {
+        if (prompt == null || prompt.isBlank()) throw new AIServiceException("Add study material to summarize first.");
+        try {
+            ProviderConfig config = readGeminiConfiguration();
+            if (config.key.isBlank() || isPlaceholder(config.key)) {
+                throw new AIServiceException("Gemini video summaries are not configured. Add GEMINI_API_KEY to config.txt.");
+            }
+            if (!config.model.matches("[a-zA-Z0-9._-]+")) {
+                throw new AIServiceException("The Gemini model name in config.txt is invalid.");
+            }
+            String reply = parseReply(requestGemini(prompt, attachment, mimeType, config), "GEMINI").strip();
+            if (reply.isBlank()) throw new AIServiceException("Gemini returned no study summary. Try refreshing.");
+            return reply;
+        } catch (IOException | IllegalArgumentException e) {
+            throw new AIServiceException("Could not reach Gemini or read its configuration. Check the server setup.");
+        }
+    }
+
+    /** Reads Gemini credentials separately so video summaries never switch the tutor provider. */
+    private ProviderConfig readGeminiConfiguration() throws IOException {
+        String key = clean(System.getenv("GEMINI_API_KEY"));
+        String model = clean(System.getenv("GEMINI_MODEL"));
+        if (Files.exists(CONFIG)) {
+            for (String line : Files.readAllLines(CONFIG, StandardCharsets.UTF_8)) {
+                if (line.startsWith("GEMINI_API_KEY=") && key.isBlank()) key = line.substring(15).trim();
+                else if (line.startsWith("API_KEY=") && key.isBlank()) key = line.substring(8).trim();
+                else if (line.startsWith("GEMINI_MODEL=") && model.isBlank()) model = line.substring(13).trim();
+            }
+        }
+        if (model.isBlank()) model = "gemini-3.5-flash-lite";
+        return new ProviderConfig("GEMINI", key, model);
+    }
+
     /** Reads both providers' credentials without embedding or printing secret values. */
     private ProviderConfig readConfiguration() throws IOException, AIServiceException {
         String provider = clean(System.getenv("AI_PROVIDER"));

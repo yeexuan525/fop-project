@@ -15,7 +15,7 @@
 
   <main id="auth" class="auth">
     <section class="auth-intro">
-      <div class="brand"><span class="brand-symbol" aria-hidden="true">✦</span> SCOREUP</div>
+      <div class="brand"><img class="brand-symbol-image" src="/scoreup-mark.png" alt=""> SCOREUP</div>
       <div>
         <h1>Make your next study session count.</h1>
         <p>Turn class materials into quizzes, see where you need practice, and go into your exam with a plan.</p>
@@ -86,7 +86,7 @@
 
   <div id="workspace" class="workspace" hidden>
     <aside class="sidebar">
-      <div class="sidebar-brand-row"><div class="brand"><span class="brand-symbol" aria-hidden="true">✦</span><span class="sidebar-brand-name">SCOREUP</span></div><button id="sidebar-toggle" class="sidebar-collapse-toggle" type="button" aria-label="Minimize sidebar" aria-pressed="false" title="Minimize sidebar"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4.75" y="4.75" width="14.5" height="14.5" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 5.5v13" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></div>
+      <div class="sidebar-brand-row"><div class="brand"><img class="brand-symbol-image" src="/scoreup-mark.png" alt=""><span class="sidebar-brand-name">SCOREUP</span></div><button id="sidebar-toggle" class="sidebar-collapse-toggle" type="button" aria-label="Minimize sidebar" aria-pressed="false" title="Minimize sidebar"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4.75" y="4.75" width="14.5" height="14.5" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 5.5v13" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></div>
       <nav aria-label="Study workspace">
         <a href="#dashboard" data-page="dashboard" title="Your progress and next study steps"><span aria-hidden="true">▦</span><span class="nav-label">Overview</span></a>
         <a href="#pet" data-page="pet" title="Care for your study companion"><span aria-hidden="true">🐾</span><span class="nav-label">My Pet</span></a>
@@ -95,7 +95,7 @@
         <a href="#practice" data-page="practice" title="Take quizzes from your topics"><span aria-hidden="true">▷</span><span class="nav-label">Practice</span></a>
         <a href="#history" data-page="history" title="Review quiz scores and answers"><span aria-hidden="true">◷</span><span class="nav-label">History</span></a>
         <a href="#mistakes" data-page="mistakes" title="Review questions you missed"><span aria-hidden="true">▣</span><span class="nav-label">Mistake notebook</span></a>
-        <a href="#tutor" data-page="tutor" id="tutor-link" title="Ask questions and revisit chats"><span aria-hidden="true">✧</span><span class="nav-label">AI tutor</span></a>
+        <a href="#tutor" data-page="tutor" id="tutor-link" title="Ask questions and revisit chats"><img class="ai-brand-icon" src="/scoreup-mark.png" alt=""><span class="nav-label">AI tutor</span></a>
         <a href="#favorites" data-page="favorites" title="Review saved questions"><span aria-hidden="true">☆</span><span class="nav-label">Favorites</span></a>
       </nav>
       <div class="sidebar-foot">
@@ -161,9 +161,9 @@
         </div>
         <article class="card daily-task-card">
           <div class="task-tabs" role="tablist" aria-label="Rewards and online time">
-            <button id="task-tab-daily" class="task-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="task-panel-daily" data-task-tab="daily">Daily tasks</button>
-            <button id="task-tab-weekly" class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="task-panel-weekly" data-task-tab="weekly">Weekly tasks</button>
-            <button id="task-tab-online" class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="task-panel-online" data-task-tab="online">Online time</button>
+            <button id="task-tab-daily" class="task-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="task-panel-daily" data-task-tab="daily"><span>Daily tasks</span><span id="daily-reward-dot" class="task-notification-dot" hidden aria-hidden="true"></span></button>
+            <button id="task-tab-weekly" class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="task-panel-weekly" data-task-tab="weekly"><span>Weekly tasks</span><span id="weekly-reward-dot" class="task-notification-dot" hidden aria-hidden="true"></span></button>
+            <button id="task-tab-online" class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="task-panel-online" data-task-tab="online"><span>Online time</span><span id="online-reward-dot" class="task-notification-dot" hidden aria-hidden="true"></span></button>
           </div>
           <section id="task-panel-daily" class="task-panel" role="tabpanel" aria-labelledby="task-tab-daily">
             <div class="daily-task-heading"><span id="daily-task-count" class="muted small">0 / 6 claimed</span></div>
@@ -226,14 +226,16 @@
             <input id="pet-name-input" name="petName" type="text" maxlength="24" autocomplete="off" placeholder="Give your pet a name">
             <button class="button ghost" type="submit">Save name</button>
           </form>
-          <div class="pet-stage">
+          <div id="pet-stage" class="pet-stage">
+            <canvas id="pet-background" class="pet-background-canvas" width="240" height="120" aria-hidden="true"></canvas>
             <canvas id="pet-scene" class="pet-scene-canvas" width="160" height="120" tabindex="0" role="button" aria-label="Greet your pet"></canvas>
+            <div class="pet-stage-status"><p id="pet-mood-status" class="pet-mood-status" role="status" aria-live="polite"></p><span id="pet-coin-drop" class="pet-coin-drop" hidden aria-label="Next coin drop in 30 minutes"><span aria-hidden="true">🧺</span><span id="pet-coin-countdown">30:00</span><span class="visually-hidden">until the next coin drop</span></span></div>
             <p id="pet-speech" class="pet-speech" role="status" aria-live="polite">Hi! I'm Pip. Tap me to chat!</p>
           </div>
           <div class="pet-care-row">
             <div class="pet-happiness">
-              <div class="pet-happiness-label"><strong>Happiness</strong><span id="pet-happiness-value">70%</span></div>
-              <progress id="pet-happiness" max="100" value="70" aria-label="Pet happiness"></progress>
+              <div class="pet-happiness-label"><strong>Happiness</strong><span id="pet-happiness-value">80%</span></div>
+              <progress id="pet-happiness" max="100" value="80" aria-label="Pet happiness"></progress>
             </div>
             <div class="pet-care-actions">
               <button id="feed-pet" class="button primary" type="button">Feed pet · 🍖</button>
@@ -242,15 +244,16 @@
           </div>
           <section class="pet-shop" aria-labelledby="pet-shop-title">
             <div class="pet-shop-heading">
-              <div><span class="eyebrow">A LITTLE TREAT</span><h2 id="pet-shop-title">Fox closet</h2><p class="muted small">Keep happiness at 60% or higher to find 1–3 coins every 15 minutes.</p></div>
+              <div><span class="eyebrow">A LITTLE TREAT</span><h2 id="pet-shop-title">Pet avatar shop</h2><p class="muted small">20 mix-and-match looks. Stay on ScoreUp with 60% happiness or more to find 1–3 coins every 30 minutes.</p></div>
               <span class="pet-shop-wallet"><span aria-hidden="true">🪙</span><strong id="pet-shop-coin-count">0</strong><span>coins</span></span>
             </div>
             <div class="pet-shop-filters" role="group" aria-label="Filter pet shop items">
-              <button type="button" class="pet-shop-filter is-active" data-pet-shop-filter="all" aria-pressed="true">All</button>
-              <button type="button" class="pet-shop-filter" data-pet-shop-filter="outfit" aria-pressed="false">Outfits</button>
-              <button type="button" class="pet-shop-filter" data-pet-shop-filter="hat" aria-pressed="false">Hats</button>
-              <button type="button" class="pet-shop-filter" data-pet-shop-filter="background" aria-pressed="false">Backgrounds</button>
+              <button type="button" class="pet-shop-filter is-active" data-pet-shop-filter="all" aria-pressed="true">All 20</button>
+              <button type="button" class="pet-shop-filter" data-pet-shop-filter="tier1" aria-pressed="false">Tier 1 · Starter</button>
+              <button type="button" class="pet-shop-filter" data-pet-shop-filter="tier2" aria-pressed="false">Tier 2 · Outfits &amp; props</button>
+              <button type="button" class="pet-shop-filter" data-pet-shop-filter="tier3" aria-pressed="false">Tier 3 · Deluxe</button>
             </div>
+            <label class="pet-background-picker" for="pet-background-select">🌿 Scenery<select id="pet-background-select" aria-label="Choose your red panda's background"></select></label>
             <div id="pet-shop-grid" class="pet-shop-grid" aria-live="polite"></div>
           </section>
         </article>
@@ -346,7 +349,7 @@
           </form>
         </article>
         <article class="card generate-card">
-          <div class="card-head"><div><h2>Generate from my materials</h2><p class="muted">Choose a folder and topic to reuse a saved file.</p></div><span class="gen-badge" aria-hidden="true">✦ AI</span></div>
+          <div class="card-head"><div><h2>Generate from my materials</h2><p class="muted">Choose a folder and topic to reuse a saved file.</p></div><span class="gen-badge" aria-hidden="true"><img class="ai-brand-icon" src="/scoreup-mark.png" alt="">AI</span></div>
           <form id="generate-form" novalidate>
             <div class="generate-grid">
               <label>Folder <select id="material-quiz-folder"></select></label>
@@ -363,7 +366,7 @@
           </form>
         </article>
         <article class="card generate-card topic-generator-card">
-          <div class="card-head"><div><h2>Instant Quiz Generator</h2><p class="muted">Make practice questions from any topic.</p></div><span class="gen-badge" aria-hidden="true">✦ AI</span></div>
+          <div class="card-head"><div><h2>Instant Quiz Generator</h2><p class="muted">Make practice questions from any topic.</p></div><span class="gen-badge" aria-hidden="true"><img class="ai-brand-icon" src="/scoreup-mark.png" alt="">AI</span></div>
           <form id="topic-generate-form" novalidate>
             <div class="generate-grid">
               <label class="grow">Topic <input id="generate-topic" maxlength="100" placeholder="e.g. Photosynthesis, Java loops, World War 2" required></label>
@@ -380,11 +383,12 @@
           </form>
         </article>
         <article class="card youtube-card">
-          <div class="card-head"><div><h2>YouTube videos</h2><p class="muted">Recommended YouTube videos related to your topic.</p></div><span class="youtube-brand-mark" aria-hidden="true">▶</span></div>
+          <div class="card-head"><div><h2>YouTube videos</h2><p class="muted">Search a saved topic or describe what you want to watch.</p></div><span class="youtube-brand-mark" aria-hidden="true">▶</span></div>
           <div class="youtube-controls">
             <label>Folder <select id="youtube-folder"><option value="">Choose a folder</option></select></label>
             <label id="youtube-topic-wrap" hidden>Topic <select id="youtube-topic" disabled><option value="">Choose a topic</option></select></label>
-            <button type="button" id="youtube-refresh" class="button ghost" disabled><span aria-hidden="true">↻</span> Refresh</button>
+            <label class="youtube-description-label">Describe the videos you want <input id="youtube-description" type="text" maxlength="240" placeholder="e.g. clear explanations with worked examples"></label>
+            <button type="button" id="youtube-refresh" class="button ghost" disabled><span aria-hidden="true">↻</span> <span id="youtube-action-label">Find videos</span></button>
           </div>
           <p id="youtube-status" class="status" role="status" aria-live="polite"></p>
           <div id="youtube-results" class="youtube-results" aria-live="polite"></div>
