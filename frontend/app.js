@@ -45,6 +45,8 @@ sidebarToggle.addEventListener("click", () => {
 let studySegmentStarted = 0;
 let studyTrackInterval = 0;
 let dailyStudyRefreshInterval = 0;
+let petCountdownInterval = 0;
+let petActiveTickAt = 0;
 const MAX_UPLOAD = 10 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = ["pdf", "docx", "pptx", "txt", "png", "jpg", "jpeg", "webp"];
 const TIMER_CHOICES = [0, 900, 1800, 3600];
@@ -53,6 +55,9 @@ const THEME_KEY = "study-tutor-theme";
 
 let authMode = "login";
 let user;
+document.addEventListener("visibilitychange", () => {
+  petActiveTickAt = user && !document.hidden ? Date.now() : 0;
+});
 let progress;
 let achievementsReady = false;
 let quiz;
@@ -112,8 +117,23 @@ let reminderInterval = 0;
 
 async function api(route, options) {
   let response;
-  try { response = await fetch("/api/" + route, options); }
-  catch { throw new Error("Can't reach the server. Is the Java app running? Try again once it is available."); }
+  const safeToRetry = !options || !options.method || options.method.toUpperCase() === "GET";
+  const videoSearch = String(route).startsWith("youtube-search");
+  const retryLimit = videoSearch ? 4 : 2;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      response = await fetch("/api/" + route, options);
+      break;
+    } catch {
+      if (safeToRetry && attempt < retryLimit) {
+        await new Promise(resolve => window.setTimeout(resolve, videoSearch ? 350 * (attempt + 1) : 250 * (attempt + 1)));
+        continue;
+      }
+      throw new Error(videoSearch
+        ? "Video search is temporarily unavailable. Reopen SCOREUP and refresh the search."
+        : "SCOREUP is offline right now. Reopen the local app and try again.");
+    }
+  }
   let contents;
   try { contents = await response.json(); } catch { contents = null; }
   const message = typeof contents?.error === "string" && contents.error.trim()
@@ -122,6 +142,7 @@ async function api(route, options) {
     if (response.status === 401 && user) {
       stopStudyTimeTracking();
       user = null;
+      petActiveTickAt = 0;
       resetQuiz();
       byId("quiz-card").hidden = true;
       byId("workspace").hidden = true;
@@ -723,7 +744,7 @@ authForm.addEventListener("submit", async event => {
     const account = await api(authMode, post(new URLSearchParams({ id: id.value.trim(), pw: pw.value, name: name.value.trim() })));
     authForm.reset();
     clearAuthErrors();
-    await enterWorkspace(account);
+    await enterWorkspace(account, signup);
   } catch (error) {
     status("auth-status", error.message, true);
   } finally {
@@ -731,8 +752,10 @@ authForm.addEventListener("submit", async event => {
   }
 });
 
-async function enterWorkspace(account) {
+async function enterWorkspace(account, newSignup = false) {
   user = account;
+  petActiveTickAt = document.hidden ? 0 : Date.now();
+  if (newSignup) grantPetWelcomeBonus();
   recordStudyDay();
   achievementsReady = false;
   loadTopicColors();
@@ -752,6 +775,7 @@ async function enterWorkspace(account) {
   renderWeeklyTasks();
   renderPet();
   renderWeeklyXpChart();
+  if (!petCountdownInterval) petCountdownInterval = window.setInterval(() => { if (user) renderPet(); }, 1000);
   if (!dailyStudyRefreshInterval) dailyStudyRefreshInterval = window.setInterval(() => {
     renderDailyStudyTime();
     if (user) {
@@ -759,7 +783,7 @@ async function enterWorkspace(account) {
       ensureDailyCheckIn();
       renderDailyTasks();
       renderWeeklyTasks();
-      advancePetCoinProgress(30);
+      advancePetActiveTime();
       renderPet();
       renderWeeklyXpChart();
     }
@@ -1962,22 +1986,33 @@ function updateYouTubeTopics(items = materialData.items || []) {
   select.value = topics.find(topic => topic.toLowerCase() === previous.toLowerCase()) || "";
   select.disabled = !topics.length;
   byId("youtube-topic-wrap").hidden = !folder;
-  byId("youtube-refresh").disabled = !select.value;
+  byId("youtube-refresh").disabled = !select.value && !byId("youtube-description").value.trim();
   byId("youtube-results").replaceChildren();
+  byId("youtube-action-label").textContent = "Find videos";
   status("youtube-status");
 }
 
 async function searchYouTubeVideos() {
   const topic = byId("youtube-topic").value;
-  if (!topic) return;
+  const folder = byId("youtube-folder").value;
+  const description = byId("youtube-description").value.trim();
+  if (!topic && !description) return;
   const button = byId("youtube-refresh");
   button.disabled = true;
   byId("youtube-results").replaceChildren();
   status("youtube-status", "Searching…");
   try {
-    const result = await api("youtube-search?" + new URLSearchParams({ topic }));
+    const query = new URLSearchParams({ topic, folder, description });
+    const result = await api("youtube-search?" + query);
     const videos = Array.isArray(result.videos) ? result.videos.slice(0, 3) : [];
+    byId("youtube-action-label").textContent = "Refresh";
     const host = byId("youtube-results");
+    const summary = String(result.summary || "").trim();
+    if (summary) {
+      const summaryNote = element("p", "", "youtube-summary");
+      summaryNote.append(element("strong", "AI summary"), document.createTextNode(" " + summary));
+      host.append(summaryNote);
+    }
     for (const video of videos) {
       const link = element("a", "", "youtube-video");
       link.href = video.url;
@@ -1986,9 +2021,24 @@ async function searchYouTubeVideos() {
       link.setAttribute("aria-label", "Open " + video.title + " on YouTube");
       const thumbnail = element("span", "", "youtube-thumbnail");
       const image = element("img");
-      image.src = video.thumbnail;
       image.alt = "";
       image.loading = "lazy";
+      image.decoding = "async";
+      image.width = 1280;
+      image.height = 720;
+      const thumbnailOptions = [...new Set([
+        video.id ? "https://i.ytimg.com/vi/" + encodeURIComponent(video.id) + "/maxresdefault.jpg" : "",
+        video.id ? "https://i.ytimg.com/vi/" + encodeURIComponent(video.id) + "/sddefault.jpg" : "",
+        video.thumbnail
+      ].filter(Boolean))];
+      let thumbnailOption = 0;
+      const tryNextThumbnail = () => {
+        if (thumbnailOption < thumbnailOptions.length) image.src = thumbnailOptions[thumbnailOption++];
+        else image.onerror = null;
+      };
+      image.onerror = tryNextThumbnail;
+      image.onload = () => { if (image.naturalWidth < 360 && thumbnailOption < thumbnailOptions.length) tryNextThumbnail(); };
+      tryNextThumbnail();
       const play = element("span", "▶", "youtube-play");
       thumbnail.append(image, play);
       const caption = element("span", "", "youtube-caption");
@@ -1996,16 +2046,17 @@ async function searchYouTubeVideos() {
       link.append(thumbnail, caption);
       host.append(link);
     }
-    status("youtube-status", videos.length ? "" : "No videos found for this topic.");
+    status("youtube-status", videos.length ? "" : "No videos matched. Try another description.");
   } catch (error) {
+    byId("youtube-action-label").textContent = "Refresh";
     status("youtube-status", error.message, true);
     const search = element("a", "Open YouTube search", "youtube-fallback-link");
-    search.href = "https://www.youtube.com/results?search_query=" + encodeURIComponent(topic);
+    search.href = "https://www.youtube.com/results?search_query=" + encodeURIComponent([topic, description].filter(Boolean).join(" "));
     search.target = "_blank";
     search.rel = "noopener noreferrer";
     byId("youtube-status").append(" ", search);
   } finally {
-    button.disabled = !byId("youtube-topic").value;
+    button.disabled = !byId("youtube-topic").value && !byId("youtube-description").value.trim();
   }
 }
 
@@ -2014,8 +2065,15 @@ byId("youtube-folder").addEventListener("change", () => {
   updateYouTubeTopics();
 });
 byId("youtube-topic").addEventListener("change", () => {
-  byId("youtube-refresh").disabled = !byId("youtube-topic").value;
+  byId("youtube-refresh").disabled = !byId("youtube-topic").value && !byId("youtube-description").value.trim();
   if (byId("youtube-topic").value) searchYouTubeVideos();
+});
+byId("youtube-description").addEventListener("input", () => {
+  byId("youtube-action-label").textContent = "Find videos";
+  byId("youtube-refresh").disabled = !byId("youtube-topic").value && !byId("youtube-description").value.trim();
+});
+byId("youtube-description").addEventListener("keydown", event => {
+  if (event.key === "Enter") { event.preventDefault(); searchYouTubeVideos(); }
 });
 byId("youtube-refresh").addEventListener("click", searchYouTubeVideos);
 
@@ -2451,6 +2509,13 @@ function attemptReviewCard(attempt) {
   heading.append(element("strong", attempt.topic),
     element("span", attempt.score + " / " + attempt.total + " correct", "attempt-score"),
     element("span", "Answers", "muted small"));
+  const completedAt = Number(attempt.completedAt);
+  if (Number.isFinite(completedAt) && completedAt > 0) {
+    const completedTime = new Date(completedAt);
+    const completedLabel = element("time", "Completed " + completedTime.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }), "muted small attempt-completed");
+    completedLabel.dateTime = completedTime.toISOString();
+    heading.append(completedLabel);
+  }
   reviewContent.append(heading);
   const reviewList = element("div", "", "attempt-review-list");
   const reviews = Array.isArray(attempt.reviews) ? attempt.reviews : [];
@@ -2646,6 +2711,15 @@ function taskRewardSummary(task) {
   return rewards.join(" · ");
 }
 
+function setRewardTabNotification(kind, hasRewards) {
+  const tab = byId("task-tab-" + kind);
+  const dot = byId(kind + "-reward-dot");
+  if (!tab || !dot) return;
+  dot.hidden = !hasRewards;
+  const label = kind === "daily" ? "Daily tasks" : kind === "weekly" ? "Weekly tasks" : "Online time";
+  tab.setAttribute("aria-label", label + (hasRewards ? ", unclaimed rewards available" : ""));
+}
+
 function claimDailyTask(id) {
   const task = DAILY_TASKS.find(item => item.id === id);
   if (!task) return;
@@ -2667,6 +2741,7 @@ function renderDailyTasks() {
   const claimed = new Set(state.claimed);
   const finishedCount = DAILY_TASKS.filter(task => claimed.has(task.id)).length;
   const done = finishedCount === DAILY_TASKS.length;
+  setRewardTabNotification("daily", DAILY_TASKS.some(task => !claimed.has(task.id) && dailyTaskReady(task.id, state)));
   byId("daily-task-progress").hidden = done;
   byId("daily-task-count").hidden = done;
   byId("daily-task-list").hidden = done;
@@ -2809,6 +2884,7 @@ function renderWeeklyTasks() {
   const claimed = new Set(state.claimed);
   const completed = WEEKLY_TASKS.filter(task => claimed.has(task.id)).length;
   const done = completed === WEEKLY_TASKS.length;
+  setRewardTabNotification("weekly", WEEKLY_TASKS.some(task => !claimed.has(task.id) && weeklyTaskProgress(task, state) >= task.target));
   const progress = byId("weekly-task-progress");
   progress.max = WEEKLY_TASKS.length;
   progress.value = completed;
@@ -2860,6 +2936,7 @@ function renderOnlineTime() {
   const waterHost = byId("online-water-checkpoints");
   if (!waterHost) return;
   const claimed = new Set(readDailyTasks().claimed);
+  setRewardTabNotification("online", DAILY_WATER_REWARDS.some(reward => daily >= reward.onlineSeconds && !claimed.has(reward.id)));
   const waterRenderKey = localDateKey(new Date()) + "|" + Math.floor(daily / 60) + "|"
     + DAILY_WATER_REWARDS.map(reward => claimed.has(reward.id) ? "1" : "0").join("");
   if (waterRenderKey === onlineWaterRenderKey) return;
@@ -2918,7 +2995,7 @@ function updateLifetimeOnlineRewards(seconds) {
       localStorage.setItem(onlineMilestoneStorageKey(), String(index));
       grantPetSupplies(0, 2);
       addXp(5);
-      toast("Online checkpoint! +5 XP · +2 water 💧");
+      toast("Lifetime reward claimed · +5 XP · +2 water added 💧");
     }
     if (index > Math.max(0, Math.floor(Number(stored) || 0))) renderPet();
     return index;
@@ -2928,56 +3005,85 @@ function updateLifetimeOnlineRewards(seconds) {
 function petStorageKey() { return user ? "scoreup-pet:" + user.id : ""; }
 
 const PET_COSMETICS = [
-  { id: "outfit-cozy", name: "Cozy sweater", category: "outfit", cost: 0, icon: "🧶", color: "#f4a261", accent: "#fff0d2" },
-  { id: "outfit-berry", name: "Berry hoodie", category: "outfit", cost: 18, icon: "🍓", color: "#e96b89", accent: "#ffe4ec" },
-  { id: "outfit-mint", name: "Mint cardigan", category: "outfit", cost: 20, icon: "🌿", color: "#68c9a5", accent: "#d9fff0" },
-  { id: "outfit-lavender", name: "Lavender jumper", category: "outfit", cost: 22, icon: "💜", color: "#9b8be8", accent: "#eeeaff" },
-  { id: "outfit-cloud", name: "Cloud pajamas", category: "outfit", cost: 24, icon: "☁️", color: "#8cc9ec", accent: "#fff" },
-  { id: "outfit-starlight", name: "Starlight cape", category: "outfit", cost: 28, icon: "✨", color: "#5367a8", accent: "#ffe58a" },
-  { id: "outfit-sailor", name: "Sailor collar", category: "outfit", cost: 30, icon: "⚓", color: "#447fc3", accent: "#fff" },
-  { id: "hat-none", name: "Just my ears", category: "hat", cost: 0, icon: "🐾", style: "none" },
-  { id: "hat-berry", name: "Berry beret", category: "hat", cost: 18, icon: "🍓", color: "#df5573", accent: "#ffd0da", style: "beret" },
-  { id: "hat-daisy", name: "Daisy clip", category: "hat", cost: 20, icon: "🌼", color: "#ffd35d", accent: "#fff8df", style: "daisy" },
-  { id: "hat-crown", name: "Tiny crown", category: "hat", cost: 25, icon: "👑", color: "#ffd24a", accent: "#fff3b2", style: "crown" },
-  { id: "hat-wizard", name: "Moon wizard", category: "hat", cost: 30, icon: "🌙", color: "#6059a8", accent: "#f9dc79", style: "wizard" },
-  { id: "hat-bow", name: "Peach bow", category: "hat", cost: 18, icon: "🎀", color: "#ff9db6", accent: "#ffe3eb", style: "bow" },
-  { id: "hat-strawberry", name: "Strawberry cap", category: "hat", cost: 28, icon: "🍓", color: "#ed5c45", accent: "#78be65", style: "strawberry" },
-  { id: "background-meadow", name: "Sunny meadow", category: "background", cost: 0, icon: "🌼", palette: { sky: ["#8fdcff", "#b7edff", "#d6f6ff"], sun: "#ffe082", hill: "#9bd98b", grass: "#6fc96f", deepGrass: "#5ebc63", tree: "#58b86a", trunk: "#81533b", flower: "#fff2a8" } },
-  { id: "background-sunset", name: "Peach sunset", category: "background", cost: 22, icon: "🌇", palette: { sky: ["#ffad91", "#ffd0a5", "#ffe8bd"], sun: "#ff765a", hill: "#d99077", grass: "#7bbd75", deepGrass: "#639e68", tree: "#4d9561", trunk: "#795044", flower: "#ffe68a" } },
-  { id: "background-cherry", name: "Cherry blossom", category: "background", cost: 26, icon: "🌸", palette: { sky: ["#a8dfff", "#d5f0ff", "#f8e7f2"], sun: "#fff0a3", hill: "#c4c2dc", grass: "#88cc8b", deepGrass: "#67ac7b", tree: "#ee9fbd", trunk: "#805b58", flower: "#ffdfec" } },
-  { id: "background-snow", name: "Snowy morning", category: "background", cost: 28, icon: "❄️", palette: { sky: ["#8fc9ee", "#c2e6f7", "#eaf7ff"], sun: "#fff1bd", hill: "#c5dced", grass: "#e7f4fa", deepGrass: "#d0e8f3", tree: "#7bb7ae", trunk: "#7f6657", flower: "#fff" }, snow: true },
-  { id: "background-night", name: "Moonlit garden", category: "background", cost: 32, icon: "🌙", palette: { sky: ["#182449", "#2e416b", "#53658a"], sun: "#fff0a8", hill: "#56658b", grass: "#526f6c", deepGrass: "#3d5c5d", tree: "#416d68", trunk: "#594d62", flower: "#f5d3a3" }, stars: true },
-  { id: "background-starlight", name: "Starry dream", category: "background", cost: 36, icon: "🌟", palette: { sky: ["#29204e", "#504375", "#8878a6"], sun: "#ffe6a3", hill: "#87759f", grass: "#718c83", deepGrass: "#58766f", tree: "#6d8278", trunk: "#634f63", flower: "#ffe7a5" }, stars: true }
+  { id: "tier1-bowtie", name: "Bowtie", tier: "tier1", slot: "neck", cost: 18, icon: "🎀", color: "#ff83a7", accent: "#ffe4ec", style: "bowtie" },
+  { id: "tier1-glasses", name: "Round glasses", tier: "tier1", slot: "face", cost: 20, icon: "🤓", color: "#51465e", style: "glasses" },
+  { id: "tier1-leaf-hat", name: "Leaf hat", tier: "tier1", slot: "head", cost: 18, icon: "🍃", color: "#58a968", accent: "#b4e97a", style: "leaf" },
+  { id: "tier1-scarf", name: "Scarf", tier: "tier1", slot: "neck", cost: 19, icon: "🧣", color: "#e95b62", accent: "#ffd56a", style: "scarf" },
+  { id: "tier1-headband", name: "Headband", tier: "tier1", slot: "head", cost: 18, icon: "🌸", color: "#ff9fb4", accent: "#fff0d2", style: "headband" },
+  { id: "tier1-pencil", name: "Pencil behind ear", tier: "tier1", slot: "head", cost: 20, icon: "✏️", color: "#ffc64f", accent: "#f05a55", style: "pencil" },
+  { id: "tier1-socks", name: "Cozy socks", tier: "tier1", slot: "paws", cost: 19, icon: "🧦", color: "#a98be8", accent: "#fff", style: "socks" },
+  { id: "tier1-flower-pin", name: "Flower pin", tier: "tier1", slot: "pin", cost: 18, icon: "🌼", color: "#ffcf55", accent: "#fff6d8", style: "flower" },
+  { id: "tier2-hoodie", name: "Hoodie", tier: "tier2", slot: "body", cost: 24, icon: "🧥", color: "#e96b89", accent: "#ffe4ec", style: "hoodie" },
+  { id: "tier2-sailor", name: "Sailor collar", tier: "tier2", slot: "neck", cost: 24, icon: "⚓", color: "#4584c5", accent: "#fff", style: "sailor" },
+  { id: "tier2-wizard", name: "Wizard hat", tier: "tier2", slot: "head", cost: 26, icon: "🪄", color: "#6059a8", accent: "#ffe58a", style: "wizard" },
+  { id: "tier2-headphones", name: "Headphones", tier: "tier2", slot: "head", cost: 28, icon: "🎧", color: "#6b65d9", accent: "#81f4ec", style: "headphones" },
+  { id: "tier2-backpack", name: "Tiny backpack", tier: "tier2", slot: "back", cost: 27, icon: "🎒", color: "#f19b4b", accent: "#ffe2a8", style: "backpack" },
+  { id: "tier2-apron", name: "Apron", tier: "tier2", slot: "body", cost: 25, icon: "🧑‍🍳", color: "#83cdb4", accent: "#fff5d8", style: "apron" },
+  { id: "tier2-sweater", name: "Oversized sweater", tier: "tier2", slot: "body", cost: 26, icon: "🧶", color: "#9b8be8", accent: "#eeeaff", style: "sweater" },
+  { id: "tier2-beret", name: "Beret", tier: "tier2", slot: "head", cost: 24, icon: "🧢", color: "#df5573", accent: "#ffd0da", style: "beret" },
+  { id: "tier3-graduation", name: "Graduation cap & gown", tier: "tier3", slot: "set", cost: 32, icon: "🎓", color: "#6857a7", accent: "#f8dc78", style: "graduation" },
+  { id: "tier3-astronaut", name: "Astronaut helmet", tier: "tier3", slot: "set", cost: 36, icon: "👩‍🚀", color: "#d9f2ff", accent: "#5cc9e8", style: "astronaut" },
+  { id: "tier3-royal", name: "Royal crown & cape", tier: "tier3", slot: "set", cost: 34, icon: "👑", color: "#8952b5", accent: "#ffd34f", style: "royal" },
+  { id: "tier3-gamer", name: "Gamer headset + RGB hoodie", tier: "tier3", slot: "set", cost: 36, icon: "🎮", color: "#6855cf", accent: "#65f6e6", style: "gamer" }
 ];
-const DEFAULT_PET_COSMETICS = ["outfit-cozy", "hat-none", "background-meadow"];
+const PET_BACKGROUNDS = [
+  { id: "background-meadow", name: "Willow farm", palette: { sky: ["#8fdcff", "#b7edff", "#d6f6ff"], sun: "#ffe082", hill: "#9bd98b", grass: "#6fc96f", deepGrass: "#5ebc63", tree: "#58b86a", trunk: "#81533b", flower: "#fff2a8" } },
+  { id: "background-sunset", name: "Peach sunset", palette: { sky: ["#ffad91", "#ffd0a5", "#ffe8bd"], sun: "#ff765a", hill: "#d99077", grass: "#7bbd75", deepGrass: "#639e68", tree: "#4d9561", trunk: "#795044", flower: "#ffe68a" } },
+  { id: "background-cherry", name: "Cherry blossom", palette: { sky: ["#a8dfff", "#d5f0ff", "#f8e7f2"], sun: "#fff0a3", hill: "#c4c2dc", grass: "#88cc8b", deepGrass: "#67ac7b", tree: "#ee9fbd", trunk: "#805b58", flower: "#ffdfec" } },
+  { id: "background-snow", name: "Snowy morning", palette: { sky: ["#8fc9ee", "#c2e6f7", "#eaf7ff"], sun: "#fff1bd", hill: "#c5dced", grass: "#e7f4fa", deepGrass: "#d0e8f3", tree: "#7bb7ae", trunk: "#7f6657", flower: "#fff" }, snow: true },
+  { id: "background-night", name: "Starry night", palette: { sky: ["#182449", "#2e416b", "#53658a"], sun: "#fff0a8", hill: "#56658b", grass: "#526f6c", deepGrass: "#3d5c5d", tree: "#416d68", trunk: "#594d62", flower: "#f5d3a3" }, stars: true },
+  { id: "background-starlight", name: "Starry dream", palette: { sky: ["#29204e", "#504375", "#8878a6"], sun: "#ffe6a3", hill: "#87759f", grass: "#718c83", deepGrass: "#58766f", tree: "#6d8278", trunk: "#634f63", flower: "#ffe7a5" }, stars: true }
+];
+const DEFAULT_PET_COSMETICS = ["background-meadow"];
+const PET_EQUIP_SLOTS = ["body", "head", "face", "neck", "paws", "pin", "back", "set"];
 let petShopFilter = "all";
 let petShopRenderKey = "";
 let petVisualState = null;
 
 function readPetState() {
   const fresh = {
-    name: "Pip", food: 0, water: 0, happiness: 70, coins: 0, coinProgressSeconds: 0,
-    ownedCosmetics: DEFAULT_PET_COSMETICS.slice(), outfit: "outfit-cozy", hat: "hat-none", background: "background-meadow"
+    name: "Pip", food: 0, water: 0, happiness: 80, happinessProgressSeconds: 0, coins: 0,
+    coinProgressSeconds: 0, pettingCooldownSeconds: 0, ownedCosmetics: DEFAULT_PET_COSMETICS.slice(),
+    equippedCosmetics: {}, background: "background-meadow"
   };
   if (!user) return fresh;
   try {
     const saved = JSON.parse(localStorage.getItem(petStorageKey()) || "null");
     if (!saved || typeof saved !== "object") return fresh;
-    const knownIds = new Set(PET_COSMETICS.map(item => item.id));
+    const knownIds = new Set([...PET_COSMETICS, ...PET_BACKGROUNDS].map(item => item.id));
     const owned = new Set(Array.isArray(saved.ownedCosmetics) ? saved.ownedCosmetics.filter(id => knownIds.has(id)) : []);
     DEFAULT_PET_COSMETICS.forEach(id => owned.add(id));
-    const equipped = category => {
-      const candidate = PET_COSMETICS.find(item => item.id === saved[category] && item.category === category && owned.has(item.id));
-      return candidate ? candidate.id : fresh[category];
+    const equippedCosmetics = {};
+    const savedEquipment = saved.equippedCosmetics && typeof saved.equippedCosmetics === "object" ? saved.equippedCosmetics : {};
+    for (const slot of PET_EQUIP_SLOTS) {
+      const candidate = PET_COSMETICS.find(item => item.id === savedEquipment[slot] && item.slot === slot && owned.has(item.id));
+      if (candidate) equippedCosmetics[slot] = candidate.id;
+    }
+    const legacyMap = {
+      "outfit-berry": "tier2-hoodie", "outfit-mint": "tier2-apron", "outfit-lavender": "tier2-sweater",
+      "outfit-cloud": "tier2-hoodie", "outfit-starlight": "tier3-graduation", "outfit-sailor": "tier2-sailor",
+      "hat-berry": "tier2-beret", "hat-daisy": "tier1-flower-pin", "hat-crown": "tier3-royal",
+      "hat-wizard": "tier2-wizard", "hat-bow": "tier1-bowtie", "hat-strawberry": "tier1-headband"
     };
+    for (const oldId of Object.keys(legacyMap)) {
+      const newId = legacyMap[oldId];
+      if (Array.isArray(saved.ownedCosmetics) && saved.ownedCosmetics.includes(oldId)) owned.add(newId);
+    }
+    for (const [slot, oldId] of [["body", saved.outfit], ["head", saved.hat]]) {
+      const newId = legacyMap[oldId];
+      if (newId && owned.has(newId) && !equippedCosmetics.set) equippedCosmetics[slot] = newId;
+    }
+    const background = PET_BACKGROUNDS.some(item => item.id === saved.background) ? saved.background : fresh.background;
     return {
       name: String(saved.name || fresh.name).trim().slice(0, 24) || fresh.name,
       food: Math.max(0, Math.floor(Number(saved.food) || 0)),
       water: Math.max(0, Math.floor(Number(saved.water) || 0)),
-      happiness: Math.max(0, Math.min(100, Math.floor(Number(saved.happiness ?? fresh.happiness)))),
+      happiness: Math.max(20, Math.min(100, Math.floor(Number(saved.happiness ?? fresh.happiness)))),
+      happinessProgressSeconds: Math.max(0, Math.min(899, Math.floor(Number(saved.happinessProgressSeconds) || 0))),
       coins: Math.max(0, Math.floor(Number(saved.coins) || 0)),
-      coinProgressSeconds: Math.max(0, Math.min(899, Math.floor(Number(saved.coinProgressSeconds) || 0))),
-      ownedCosmetics: [...owned], outfit: equipped("outfit"), hat: equipped("hat"), background: equipped("background")
+      coinProgressSeconds: Math.max(0, Math.min(1799, Math.floor(Number(saved.coinProgressSeconds) || 0))),
+      pettingCooldownSeconds: Math.max(0, Math.min(900, Math.floor(Number(saved.pettingCooldownSeconds) || 0))),
+      ownedCosmetics: [...owned], equippedCosmetics, background
     };
   } catch { return fresh; }
 }
@@ -2985,6 +3091,21 @@ function readPetState() {
 function savePetState(state) {
   if (!user) return;
   try { localStorage.setItem(petStorageKey(), JSON.stringify(state)); } catch { /* pet care remains available for this visit */ }
+}
+
+function grantPetWelcomeBonus() {
+  if (!user) return;
+  const bonusKey = "scoreup-pet-welcome:" + user.id;
+  try {
+    if (localStorage.getItem(bonusKey) === "claimed") return;
+    const pet = readPetState();
+    pet.coins += 10;
+    pet.water += 2;
+    pet.happiness = 80;
+    localStorage.setItem(petStorageKey(), JSON.stringify(pet));
+    localStorage.setItem(bonusKey, "claimed");
+    toast("Welcome bonus: +10 coins and +2 water 🪙💧");
+  } catch { /* the welcome bonus is retried at the next new-account setup if storage is unavailable */ }
 }
 
 function grantPetSupplies(food = 0, water = 0) {
@@ -2998,6 +3119,7 @@ function renderPet() {
   if (!user || !byId("pet-food-count")) return;
   const pet = readPetState();
   petVisualState = pet;
+  byId("pet-stage").dataset.background = pet.background;
   byId("pet-name-display").textContent = pet.name;
   const nameInput = byId("pet-name-input");
   if (document.activeElement !== nameInput) nameInput.value = pet.name;
@@ -3006,32 +3128,54 @@ function renderPet() {
   byId("pet-shop-coin-count").textContent = pet.coins;
   byId("pet-happiness").value = pet.happiness;
   byId("pet-happiness-value").textContent = pet.happiness + "%";
+  const mood = byId("pet-mood-status");
+  const happyMode = pet.happiness >= 60;
+  mood.textContent = happyMode ? "✨ Happy Mode: Coin Drops Active!" : "💧 Hungry or thirsty · coin drops paused";
+  mood.classList.toggle("is-happy", happyMode);
+  mood.classList.toggle("needs-care", !happyMode);
+  const coinDrop = byId("pet-coin-drop");
+  const liveElapsed = petActiveTickAt && user && !document.hidden
+    ? Math.max(0, Math.min(60, Math.floor((Date.now() - petActiveTickAt) / 1000))) : 0;
+  const coinSeconds = Math.max(0, 30 * 60 - pet.coinProgressSeconds - liveElapsed);
+  const coinTime = String(Math.floor(coinSeconds / 60)).padStart(2, "0") + ":" + String(coinSeconds % 60).padStart(2, "0");
+  byId("pet-coin-countdown").textContent = coinTime;
+  coinDrop.hidden = !happyMode;
+  coinDrop.setAttribute("aria-label", "Next coin drop in " + coinTime.replace(":", " minutes ") + " seconds");
   byId("feed-pet").disabled = pet.food < 1;
   byId("water-pet").disabled = pet.water < 1;
   byId("pet-scene").setAttribute("aria-label", "Greet " + pet.name + ". Use Enter or Space to chat.");
   byId("pet-floating-button").setAttribute("aria-label", "Say hello to " + pet.name);
+  const backgroundSelect = byId("pet-background-select");
+  if (!backgroundSelect.options.length) {
+    for (const scenery of PET_BACKGROUNDS) {
+      const option = element("option", scenery.name);
+      option.value = scenery.id;
+      backgroundSelect.append(option);
+    }
+  }
+  if (document.activeElement !== backgroundSelect) backgroundSelect.value = pet.background;
   renderPetShop(pet);
 }
 
-function petCosmeticEquipped(pet, item) { return pet[item.category] === item.id; }
+function petCosmeticEquipped(pet, item) { return pet.equippedCosmetics[item.slot] === item.id; }
 function renderPetShop(pet) {
   const host = byId("pet-shop-grid");
   if (!host) return;
-  const renderKey = [petShopFilter, pet.coins, pet.ownedCosmetics.join(","), pet.outfit, pet.hat, pet.background].join("|");
+  const renderKey = [petShopFilter, pet.coins, pet.ownedCosmetics.join(","), JSON.stringify(pet.equippedCosmetics)].join("|");
   if (renderKey === petShopRenderKey) return;
   petShopRenderKey = renderKey;
   host.replaceChildren();
-  const visibleItems = PET_COSMETICS.filter(item => petShopFilter === "all" || item.category === petShopFilter);
+  const visibleItems = PET_COSMETICS.filter(item => petShopFilter === "all" || item.tier === petShopFilter);
   for (const item of visibleItems) {
     const owned = pet.ownedCosmetics.includes(item.id);
     const equipped = petCosmeticEquipped(pet, item);
     const card = element("article", "", "pet-shop-item" + (equipped ? " is-equipped" : ""));
-    const preview = element("span", item.icon, "pet-shop-preview pet-shop-preview-" + item.category);
+    const preview = element("span", item.icon, "pet-shop-preview");
     if (item.color) preview.style.setProperty("--item-color", item.color);
-    if (item.palette) preview.style.setProperty("--item-color", item.palette.sky[1]);
     const copy = element("div", "", "pet-shop-item-copy");
-    copy.append(element("strong", item.name), element("span", item.category === "background" ? "New scenery" : item.category === "hat" ? "A tiny hat" : "A cute outfit", "muted small"));
-    const button = element("button", equipped ? "Wearing" : owned ? (item.category === "background" ? "Use background" : "Wear") : "Buy · " + item.cost + " 🪙", "pet-shop-action");
+    const tierName = item.tier === "tier1" ? "Tier 1 · Starter" : item.tier === "tier2" ? "Tier 2 · Outfit & prop" : "Tier 3 · Deluxe set";
+    copy.append(element("strong", item.name), element("span", tierName + " · " + item.cost + " coins", "muted small"));
+    const button = element("button", equipped ? "Wearing" : owned ? "Wear" : "Buy · " + item.cost + " 🪙", "pet-shop-action");
     button.type = "button";
     button.dataset.petCosmetic = item.id;
     button.disabled = equipped || (!owned && pet.coins < item.cost);
@@ -3051,6 +3195,13 @@ for (const button of document.querySelectorAll("[data-pet-shop-filter]")) {
     renderPet();
   });
 }
+byId("pet-background-select").addEventListener("change", event => {
+  const pet = readPetState();
+  if (!PET_BACKGROUNDS.some(item => item.id === event.currentTarget.value)) return;
+  pet.background = event.currentTarget.value;
+  savePetState(pet);
+  renderPet();
+});
 byId("pet-shop-grid").addEventListener("click", event => {
   const button = event.target.closest("[data-pet-cosmetic]");
   if (!button) return;
@@ -3059,27 +3210,32 @@ byId("pet-shop-grid").addEventListener("click", event => {
   const pet = readPetState();
   const owned = pet.ownedCosmetics.includes(item.id);
   if (!owned) {
-    if (pet.coins < item.cost) { toast("Keep your fox happy to collect more coins.", "error"); return; }
+    if (pet.coins < item.cost) { toast("Keep your red panda happy to collect more coins.", "error"); return; }
     pet.coins -= item.cost;
     pet.ownedCosmetics.push(item.id);
   }
-  pet[item.category] = item.id;
+  if (item.slot === "set") pet.equippedCosmetics = { set: item.id };
+  else {
+    pet.equippedCosmetics.set = "";
+    pet.equippedCosmetics[item.slot] = item.id;
+  }
   savePetState(pet);
   renderPet();
   petReact(owned ? "This look is so cute! ✨" : "A new look! I love it! 💛");
 });
 
 const petSceneCanvas = byId("pet-scene");
+const petBackgroundCanvas = byId("pet-background");
 const petFloatingCanvas = byId("pet-floating-scene");
 let petHovered = false;
-let petJumpUntil = 0;
+let petFloatingJumpUntil = 0;
 let petHappyUntil = 0;
 let petFloatingSpeechTimer = 0;
 
 function petReact(message, surface = "page") {
   const bubble = byId(surface === "floating" ? "pet-floating-speech" : "pet-speech");
   bubble.textContent = message;
-  petJumpUntil = performance.now() + 850;
+  if (surface === "floating") petFloatingJumpUntil = performance.now() + 850;
   petHappyUntil = performance.now() + 1800;
   if (surface === "floating") {
     bubble.hidden = false;
@@ -3088,37 +3244,73 @@ function petReact(message, surface = "page") {
   }
 }
 
-function advancePetCoinProgress(seconds) {
-  if (!user || document.hidden) return;
+function advancePetActiveTime() {
+  if (!user) return;
+  const now = Date.now();
+  if (document.hidden) { petActiveTickAt = 0; return; }
+  const elapsedSinceTick = petActiveTickAt ? Math.floor((now - petActiveTickAt) / 1000) : 0;
+  const elapsed = elapsedSinceTick > 0 && elapsedSinceTick <= 60 ? elapsedSinceTick : 0;
+  petActiveTickAt = now;
+  if (!elapsed) return;
   const pet = readPetState();
-  if (pet.happiness < 60) return;
-  pet.coinProgressSeconds += Math.max(0, Math.floor(seconds));
+  pet.pettingCooldownSeconds = Math.max(0, pet.pettingCooldownSeconds - elapsed);
+  pet.happinessProgressSeconds += elapsed;
+  while (pet.happinessProgressSeconds >= 15 * 60) {
+    pet.happinessProgressSeconds -= 15 * 60;
+    pet.happiness = Math.max(20, pet.happiness - 5);
+  }
   let coinsFound = 0;
-  while (pet.coinProgressSeconds >= 15 * 60) {
-    pet.coinProgressSeconds -= 15 * 60;
-    const drop = 1 + Math.floor(Math.random() * 3);
-    pet.coins += drop;
-    coinsFound += drop;
+  if (pet.happiness >= 60) {
+    pet.coinProgressSeconds += elapsed;
+    while (pet.coinProgressSeconds >= 30 * 60) {
+      pet.coinProgressSeconds -= 30 * 60;
+      const drop = 1 + Math.floor(Math.random() * 3);
+      pet.coins += drop;
+      coinsFound += drop;
+    }
   }
   savePetState(pet);
   if (coinsFound) {
-    toast("Your happy fox found " + coinsFound + " coins! 🪙");
+    toast("Your happy red panda found " + coinsFound + " coins! 🪙");
     petHappyUntil = performance.now() + 2500;
   }
 }
 
 function petTalk(surface) {
   const pet = readPetState();
+  const pettingReady = pet.pettingCooldownSeconds <= 0;
+  if (pettingReady) {
+    pet.happiness = Math.min(100, pet.happiness + 2);
+    pet.pettingCooldownSeconds = 15 * 60;
+    savePetState(pet);
+    renderPet();
+  }
   const lines = [
     "Hi! I'm " + pet.name + "! 🐾",
     "You've got this! One question at a time ✨",
     "Ready for a little study break?",
     "I'm cheering you on, " + (user?.name || "friend") + "!",
-    "Let's learn something new together!"
+    "Let's learn something new together!",
+    "Small steps grow into big wins 🌱",
+    "I’m proud of you for showing up again!",
+    "Take a breath, then try the next one 💛",
+    "Every answer makes you stronger ✨",
+    "You’re learning more than you think!",
+    "Your future self is cheering for you!",
+    "One tricky question can’t stop you 🐾",
+    "Slow progress is still progress 🌼",
+    "Look at you, building a great habit!",
+    "Pause, stretch, and come back when you’re ready.",
+    "Your focus is growing like a garden 🌷",
+    "Let’s turn this little win into another!",
+    "You can do hard things, one step at a time.",
+    "I’ll be right here while you figure it out!",
+    "A little practice today makes tomorrow easier."
   ];
   const previous = byId(surface === "floating" ? "pet-floating-speech" : "pet-speech").textContent;
   const choices = lines.filter(line => line !== previous);
-  petReact(choices[Math.floor(Math.random() * choices.length)], surface);
+  const message = choices[Math.floor(Math.random() * choices.length)];
+  petReact(pettingReady ? "A happy pet! +2% 😊 " + message : message, surface);
 }
 
 function pixelRect(context, x, y, width, height, color) {
@@ -3134,61 +3326,127 @@ function drawPixelCloud(context, x, y, shade = "#f4fdff") {
 }
 
 function drawPixelLandscape(context, time, backgroundId) {
-  const scenery = PET_COSMETICS.find(item => item.id === backgroundId && item.palette)
-    || PET_COSMETICS.find(item => item.id === "background-meadow");
+  const scenery = PET_BACKGROUNDS.find(item => item.id === backgroundId)
+    || PET_BACKGROUNDS.find(item => item.id === "background-meadow");
   const palette = scenery.palette;
   pixelRect(context, 0, 0, 160, 120, palette.sky[1]);
-  pixelRect(context, 0, 0, 160, 28, palette.sky[0]);
-  pixelRect(context, 0, 28, 160, 28, palette.sky[1]);
-  pixelRect(context, 0, 56, 160, 28, palette.sky[2]);
-  if (scenery.stars) {
-    pixelRect(context, 126, 13, 12, 12, palette.sun);
-    pixelRect(context, 131, 10, 11, 12, palette.sky[0]);
-    for (const [x, y] of [[17, 13], [42, 33], [90, 13], [110, 44], [149, 35]]) pixelRect(context, x, y, 2, 2, "#fff4c2");
+  pixelRect(context, 0, 0, 160, 25, palette.sky[0]);
+  pixelRect(context, 0, 25, 160, 25, palette.sky[1]);
+  pixelRect(context, 0, 50, 160, 31, palette.sky[2]);
+  const drift = Math.floor(time / 180) % 190;
+  if (scenery.id === "background-night") {
+    for (const [x, y] of [[14, 13], [35, 32], [51, 11], [68, 25], [94, 13], [111, 39], [145, 18], [153, 48], [25, 53], [129, 54]]) {
+      const twinkle = (Math.floor(time / 500) + x + y) % 3;
+      pixelRect(context, x, y, twinkle === 0 ? 3 : 2, twinkle === 0 ? 3 : 2, twinkle === 0 ? "#fff7c8" : "#cce8ff");
+    }
+    // Crescent moon and a shooting star that crosses the sky every few seconds.
+    pixelRect(context, 126, 11, 14, 14, "#ffe9a4"); pixelRect(context, 132, 7, 13, 15, palette.sky[0]);
+    const meteorPhase = time % 11000;
+    if (meteorPhase < 2600) {
+      const progress = meteorPhase / 2600;
+      const meteorX = -8 + progress * 178;
+      const meteorY = 12 + progress * 30;
+      pixelRect(context, meteorX - 14, meteorY - 4, 15, 2, "#abcaff");
+      pixelRect(context, meteorX - 8, meteorY - 2, 9, 2, "#d9eaff");
+      pixelRect(context, meteorX, meteorY, 4, 4, "#fff9d7");
+    }
+  } else if (scenery.id === "background-starlight") {
+    for (const [x, y] of [[10, 11], [31, 37], [48, 18], [74, 10], [92, 43], [116, 28], [150, 13], [142, 51], [22, 57]]) {
+      pixelRect(context, x, y, 2, 2, (Math.floor(time / 700) + x) % 2 ? "#fff5ce" : "#d9ccff");
+    }
+    const aurora = Math.floor(time / 350) % 24;
+    pixelRect(context, 2 + aurora, 26, 42, 2, "#74efd044");
+    pixelRect(context, 20 + aurora, 31, 52, 2, "#8bd9ff40");
+    pixelRect(context, 79 - aurora, 37, 58, 2, "#e19cff38");
+    pixelRect(context, 119, 10, 14, 14, "#ffedba"); pixelRect(context, 126, 7, 13, 14, palette.sky[0]);
+    pixelRect(context, 117, 28, 28, 2, "#d9ccff"); pixelRect(context, 124, 24, 2, 10, "#d9ccff");
   } else {
     pixelRect(context, 126, 14, 13, 13, palette.sun);
     pixelRect(context, 122, 18, 21, 5, palette.sun);
-  }
-  const drift = Math.floor(time / 180) % 190;
-  if (!scenery.stars) {
+    pixelRect(context, 118, 21, 29, 3, "#fff4c250");
     const cloudShade = scenery.snow ? "#fff" : "#f4fdff";
     drawPixelCloud(context, (18 + drift) % 190 - 25, 20, cloudShade);
-    drawPixelCloud(context, (104 + drift) % 205 - 30, 40, "#f8feff");
+    if (scenery.id !== "background-sunset") drawPixelCloud(context, (104 + drift) % 205 - 30, 40, "#f8feff");
   }
 
-  pixelRect(context, 0, 77, 20, 8, palette.hill);
-  pixelRect(context, 20, 71, 28, 14, palette.hill);
-  pixelRect(context, 48, 76, 22, 9, palette.hill);
-  pixelRect(context, 70, 68, 30, 17, palette.hill);
-  pixelRect(context, 100, 75, 20, 10, palette.hill);
-  pixelRect(context, 120, 69, 24, 16, palette.hill);
-  pixelRect(context, 144, 77, 16, 8, palette.hill);
-  pixelRect(context, 0, 85, 160, 35, palette.grass);
-  pixelRect(context, 0, 90, 160, 7, palette.hill);
-  pixelRect(context, 0, 108, 160, 12, palette.deepGrass);
-  pixelRect(context, 14, 73, 5, 15, palette.trunk);
-  pixelRect(context, 6, 62, 21, 15, palette.tree);
-  pixelRect(context, 10, 56, 14, 12, palette.tree);
-  pixelRect(context, 137, 73, 5, 15, palette.trunk);
-  pixelRect(context, 129, 62, 21, 15, palette.tree);
-  pixelRect(context, 133, 56, 14, 12, palette.tree);
-  for (const [x, y, color] of [[34, 100, "#fff2a8"], [47, 111, "#f5a8bd"], [115, 104, "#fff2a8"], [126, 112, "#f5a8bd"], [21, 108, "#ffffff"], [145, 98, "#ffffff"]]) {
-    pixelRect(context, x, y, 2, 5, "#398951");
-    pixelRect(context, x - 1, y - 2, 4, 3, scenery.snow ? "#fff" : palette.flower || color);
+  if (scenery.id === "background-meadow") {
+    pixelRect(context, 0, 75, 55, 12, "#83bd72"); pixelRect(context, 36, 69, 66, 18, "#93ca78"); pixelRect(context, 99, 72, 61, 14, "#83bd72");
+    pixelRect(context, 0, 85, 160, 35, palette.grass); pixelRect(context, 0, 89, 160, 4, palette.hill); pixelRect(context, 0, 108, 160, 12, palette.deepGrass);
+    // Tiny cottage, orchard trees, stream, and fence make this the farm scene.
+    pixelRect(context, 111, 60, 35, 24, "#725246"); pixelRect(context, 114, 64, 29, 18, "#e9b77e");
+    pixelRect(context, 108, 61, 41, 4, "#65443e"); pixelRect(context, 112, 57, 33, 4, "#65443e"); pixelRect(context, 118, 53, 21, 4, "#65443e"); pixelRect(context, 124, 49, 11, 4, "#65443e");
+    pixelRect(context, 117, 69, 8, 8, "#9de5ed"); pixelRect(context, 121, 69, 2, 8, "#725246"); pixelRect(context, 132, 70, 7, 12, "#875744"); pixelRect(context, 135, 75, 2, 2, "#ffe49a");
+    pixelRect(context, 14, 72, 5, 16, palette.trunk); pixelRect(context, 5, 61, 23, 17, palette.tree); pixelRect(context, 9, 55, 16, 13, palette.tree); pixelRect(context, 2, 69, 9, 10, palette.tree);
+    pixelRect(context, 0, 91, 45, 2, "#b98656"); pixelRect(context, 0, 97, 45, 2, "#b98656"); pixelRect(context, 8, 88, 3, 13, "#9a6849"); pixelRect(context, 29, 88, 3, 13, "#9a6849");
+    pixelRect(context, 128, 91, 32, 2, "#b98656"); pixelRect(context, 128, 97, 32, 2, "#b98656"); pixelRect(context, 137, 88, 3, 13, "#9a6849"); pixelRect(context, 153, 88, 3, 13, "#9a6849");
+    pixelRect(context, 4, 105, 28, 3, "#90634b"); pixelRect(context, 7, 102, 23, 3, "#aa7652"); pixelRect(context, 49, 103, 18, 4, "#5aa9ae"); pixelRect(context, 54, 100, 13, 3, "#7cc9c4"); pixelRect(context, 49, 107, 20, 2, "#3e897f");
+    for (const [x, y, color] of [[37, 100, "#fff2a8"], [43, 111, "#f5a8bd"], [119, 105, "#fff2a8"], [125, 112, "#f5a8bd"], [21, 109, "#fff"], [145, 99, "#fff"]]) {
+      pixelRect(context, x, y, 2, 5, "#398951"); pixelRect(context, x - 1, y - 2, 4, 3, palette.flower || color);
+    }
+  } else if (scenery.id === "background-sunset") {
+    pixelRect(context, 0, 72, 160, 48, "#6c6c9c");
+    pixelRect(context, 0, 64, 35, 21, "#b46e86"); pixelRect(context, 24, 56, 37, 29, "#bd7584"); pixelRect(context, 53, 69, 38, 17, "#c78188");
+    pixelRect(context, 89, 58, 34, 28, "#ad6d89"); pixelRect(context, 117, 67, 43, 20, "#bd7584");
+    pixelRect(context, 0, 85, 160, 35, "#745e89"); pixelRect(context, 0, 96, 160, 24, "#554c78");
+    pixelRect(context, 117, 16, 15, 15, "#ff835d"); pixelRect(context, 112, 20, 25, 6, "#ff835d");
+    pixelRect(context, 72, 89, 13, 4, "#e7b16d"); pixelRect(context, 76, 93, 10, 5, "#e7b16d"); pixelRect(context, 82, 98, 9, 5, "#e7b16d"); pixelRect(context, 89, 103, 12, 4, "#e7b16d");
+    for (const [x, y] of [[18, 94], [42, 106], [126, 91], [143, 108], [34, 87]]) { pixelRect(context, x, y, 2, 5, "#506b72"); pixelRect(context, x - 1, y - 2, 4, 3, "#ffd88a"); }
+    pixelRect(context, 17, 79, 2, 2, "#ffe3a1"); pixelRect(context, 47, 69, 2, 2, "#ffe3a1"); pixelRect(context, 147, 54, 2, 2, "#ffe3a1");
+  } else if (scenery.id === "background-cherry") {
+    pixelRect(context, 0, 78, 160, 42, "#76bb86"); pixelRect(context, 0, 87, 160, 33, "#5d9d7b"); pixelRect(context, 0, 107, 160, 13, "#43866f");
+    pixelRect(context, 9, 64, 5, 26, "#74524d"); pixelRect(context, 2, 56, 24, 8, "#e995b8"); pixelRect(context, 0, 62, 28, 12, "#f2b3ce"); pixelRect(context, 5, 53, 15, 5, "#ffd3e2");
+    pixelRect(context, 143, 64, 5, 26, "#74524d"); pixelRect(context, 133, 59, 25, 9, "#e995b8"); pixelRect(context, 130, 65, 29, 11, "#f2b3ce"); pixelRect(context, 136, 54, 15, 5, "#ffd3e2");
+    pixelRect(context, 0, 95, 42, 7, "#64b9c2"); pixelRect(context, 0, 102, 48, 5, "#4c99a6"); pixelRect(context, 4, 96, 17, 2, "#d3fff2");
+    const petal = Math.floor(time / 150) % 165;
+    pixelRect(context, (petal + 21) % 160, 40 + (petal % 21), 3, 2, "#ffd4e3"); pixelRect(context, (petal + 81) % 160, 57 + (petal % 17), 2, 2, "#f7a7c5");
+    for (const [x, y] of [[33, 91], [51, 111], [111, 96], [122, 112], [28, 108], [153, 94]]) { pixelRect(context, x, y, 2, 5, "#3d8b5e"); pixelRect(context, x - 1, y - 2, 4, 3, "#ffe4a6"); }
+  } else if (scenery.id === "background-snow") {
+    pixelRect(context, 0, 78, 160, 42, "#e9f7ff"); pixelRect(context, 0, 91, 160, 29, "#c9e6f3"); pixelRect(context, 0, 109, 160, 11, "#a8cfdf");
+    pixelRect(context, 0, 72, 38, 18, "#b4d5e6"); pixelRect(context, 27, 61, 40, 29, "#c4e0ec"); pixelRect(context, 61, 73, 39, 17, "#b4d5e6"); pixelRect(context, 96, 63, 64, 28, "#c4e0ec");
+    for (const [x, y, size] of [[13, 58, 13], [38, 67, 12], [126, 60, 16], [148, 70, 11]]) {
+      pixelRect(context, x + size / 2 - 2, y + size, 4, 18, "#755a53");
+      pixelRect(context, x + size / 2 - 6, y + size - 3, 12, 5, "#4e8b82"); pixelRect(context, x + size / 2 - 5, y + 5, 10, 6, "#67a69a");
+      pixelRect(context, x + size / 2 - 3, y, 6, 7, "#f5ffff"); pixelRect(context, x, y + 11, size, 5, "#f5ffff");
+    }
+    pixelRect(context, 70, 100, 30, 5, "#8ec6d8"); pixelRect(context, 80, 96, 20, 4, "#bdeaf2"); pixelRect(context, 73, 101, 8, 2, "#fff");
+    for (const [x, y] of [[24, 42], [55, 32], [102, 53], [146, 39], [81, 19], [9, 104], [151, 103]]) pixelRect(context, x, y, 2, 2, "#fff");
+  } else if (scenery.id === "background-night") {
+    pixelRect(context, 0, 65, 160, 55, "#31445d"); pixelRect(context, 0, 79, 160, 41, "#263b52");
+    pixelRect(context, 0, 75, 29, 13, "#56617a"); pixelRect(context, 19, 62, 32, 26, "#626b83"); pixelRect(context, 43, 73, 31, 15, "#505b75");
+    pixelRect(context, 72, 59, 31, 29, "#68718b"); pixelRect(context, 97, 71, 32, 17, "#56617a"); pixelRect(context, 126, 65, 34, 23, "#626b83");
+    pixelRect(context, 0, 91, 160, 4, "#506f87"); pixelRect(context, 0, 97, 160, 23, "#203c53");
+    for (const [x, y] of [[15, 100], [33, 110], [58, 98], [88, 112], [116, 101], [145, 109]]) { pixelRect(context, x, y, 8, 2, "#91c6ce"); pixelRect(context, x + 3, y - 2, 3, 2, "#bedfe0"); }
+    for (const [x, y] of [[13, 92], [40, 103], [122, 94], [148, 99], [66, 91]]) pixelRect(context, x, y, 2, 3, "#ffe887");
+  } else {
+    // A dreamy crystal grove under the aurora, with floating islands instead of trees.
+    pixelRect(context, 0, 73, 160, 47, "#554f86"); pixelRect(context, 0, 87, 160, 33, "#393e70"); pixelRect(context, 0, 109, 160, 11, "#2d355f");
+    pixelRect(context, 0, 80, 45, 7, "#7869a0"); pixelRect(context, 21, 72, 37, 8, "#8475ad"); pixelRect(context, 112, 78, 48, 8, "#7869a0"); pixelRect(context, 123, 69, 29, 9, "#8a78b6");
+    pixelRect(context, 14, 91, 9, 14, "#71d6dc"); pixelRect(context, 17, 86, 4, 5, "#b4f7ee"); pixelRect(context, 38, 101, 7, 12, "#c092f0"); pixelRect(context, 40, 96, 3, 5, "#e4c6ff");
+    pixelRect(context, 124, 94, 9, 17, "#71d6dc"); pixelRect(context, 127, 88, 4, 6, "#c7fff1"); pixelRect(context, 144, 103, 7, 10, "#c092f0"); pixelRect(context, 146, 98, 3, 5, "#e4c6ff");
+    pixelRect(context, 62, 100, 25, 2, "#9f8dc7"); pixelRect(context, 69, 96, 3, 4, "#e4c6ff"); pixelRect(context, 88, 104, 21, 2, "#9f8dc7");
+    for (const [x, y] of [[31, 91], [53, 109], [105, 95], [113, 112], [95, 83], [5, 103], [153, 86]]) pixelRect(context, x, y, 2, 2, "#fff2ba");
   }
-  if (scenery.snow) for (const [x, y] of [[25, 93], [53, 104], [123, 91], [143, 108]]) pixelRect(context, x, y, 2, 2, "#fff");
 }
 
-function drawPixelFox(context, time, scale = 1) {
-  const jumping = time < petJumpUntil;
-  const jumpProgress = jumping ? 1 - (petJumpUntil - time) / 850 : 0;
-  const hoverHop = petHovered ? Math.abs(Math.sin(time / 270)) * 10 : 0;
-  const hop = petHovered ? -hoverHop : jumping ? -Math.sin(Math.max(0, jumpProgress) * Math.PI) * 9 : Math.sin(time / 450) * .8;
-  const sleeping = !petHovered && time % 18000 > 15100 && time % 18000 < 17600 && time > petHappyUntil;
-  const happy = time < petHappyUntil || (petVisualState?.happiness ?? 0) >= 60;
+function drawPixelRedPanda(context, time, scale = 1, isFloating = false) {
+  const floatingHovered = isFloating && petHovered;
+  const jumping = isFloating && time < petFloatingJumpUntil;
+  const jumpProgress = jumping ? 1 - (petFloatingJumpUntil - time) / 850 : 0;
+  const hoverHop = floatingHovered ? Math.abs(Math.sin(time / 270)) * 10 : 0;
+  const hop = floatingHovered ? -hoverHop : jumping ? -Math.sin(Math.max(0, jumpProgress) * Math.PI) * 9 : Math.sin(time / 450) * .8;
+  const sleeping = !floatingHovered && time % 18000 > 15100 && time % 18000 < 17600 && time > petHappyUntil;
+  const happyMode = (petVisualState?.happiness ?? 0) >= 60;
+  const happy = time < petHappyUntil || happyMode;
   const blink = time % 5100 > 4950;
-  const appearance = petVisualState || { outfit: "outfit-cozy", hat: "hat-none" };
-  const outfit = PET_COSMETICS.find(item => item.id === appearance.outfit) || PET_COSMETICS[0];
+  const appearance = petVisualState || { equippedCosmetics: {}, happiness: 70 };
+  const equipped = appearance.equippedCosmetics || {};
+  const itemFor = slot => PET_COSMETICS.find(item => item.id === equipped[slot]);
+  const set = itemFor("set");
+  const outfit = itemFor("body") || set;
+  const neckwear = itemFor("neck");
+  const pawwear = itemFor("paws");
+  const pin = itemFor("pin");
+  const backpack = itemFor("back");
   context.save();
   context.translate(80, 60);
   context.scale(scale, scale);
@@ -3196,63 +3454,114 @@ function drawPixelFox(context, time, scale = 1) {
   context.translate(0, hop);
   pixelRect(context, 60, 108, 42, 4, "#469e61");
 
-  // Striped tail, body and paws.
-  pixelRect(context, 91, 78, 12, 10, "#643b35");
-  pixelRect(context, 98, 73, 13, 11, "#f05a20");
-  pixelRect(context, 107, 72, 8, 8, "#fff0d2");
-  pixelRect(context, 68, 75, 29, 28, "#643b35");
-  pixelRect(context, 71, 76, 23, 24, "#f65a20");
-  pixelRect(context, 76, 81, 13, 17, "#fff0d2");
-  pixelRect(context, 65, 80, 7, 13, "#643b35");
-  pixelRect(context, 67, 81, 5, 10, "#f65a20");
-  pixelRect(context, 71, 83, 24, 15, outfit.color || "#f4a261");
-  pixelRect(context, 75, 84, 16, 3, outfit.accent || "#fff0d2");
-  pixelRect(context, 79, 89, 3, 3, "#fff0d2");
-  pixelRect(context, 85, 89, 3, 3, "#fff0d2");
-  if (outfit.id === "outfit-starlight") pixelRect(context, 80, 92, 4, 4, "#ffe58a");
-  if (outfit.id === "outfit-sailor") pixelRect(context, 77, 83, 12, 2, "#fff");
+  // Ringed red-panda tail, warm coat, and clear cream-white paws.
+  if (backpack || set?.style === "astronaut") {
+    pixelRect(context, 90, 78, 16, 20, "#643b35");
+    pixelRect(context, 92, 80, 12, 15, backpack?.color || set?.color || "#d9f2ff");
+    pixelRect(context, 92, 85, 12, 3, backpack?.accent || set?.accent || "#5cc9e8");
+    pixelRect(context, 96, 82, 4, 3, "#fff");
+  }
+  pixelRect(context, 90, 79, 18, 20, "#65372e");
+  pixelRect(context, 96, 75, 18, 20, "#ff8242");
+  pixelRect(context, 105, 74, 19, 18, "#65372e");
+  pixelRect(context, 112, 77, 16, 17, "#ff8242");
+  pixelRect(context, 118, 82, 11, 14, "#65372e");
+  pixelRect(context, 98, 77, 6, 17, "#fff0d2");
+  pixelRect(context, 109, 76, 6, 16, "#fff0d2");
+  pixelRect(context, 120, 83, 6, 12, "#fff0d2");
+  pixelRect(context, 68, 75, 29, 28, "#65372e");
+  pixelRect(context, 71, 76, 23, 24, "#ed603c");
+  pixelRect(context, 76, 81, 13, 17, "#fff8e4");
+  pixelRect(context, 65, 80, 7, 13, "#65372e");
+  pixelRect(context, 67, 81, 5, 10, "#ff8242");
+  if (outfit) {
+    pixelRect(context, 70, 80, 27, 19, outfit.color || "#f4a261");
+    pixelRect(context, 75, 81, 17, 3, outfit.accent || "#fff0d2");
+    if (outfit.style === "apron") {
+      pixelRect(context, 75, 83, 16, 15, outfit.color);
+      pixelRect(context, 77, 88, 11, 5, outfit.accent);
+    } else if (outfit.style === "graduation") {
+      pixelRect(context, 70, 79, 28, 20, "#594b89"); pixelRect(context, 75, 81, 16, 4, "#f8dc78");
+    } else if (outfit.style === "royal") {
+      pixelRect(context, 69, 83, 29, 18, outfit.color); pixelRect(context, 73, 90, 20, 8, "#f4c5de");
+    } else if (outfit.style === "gamer") {
+      pixelRect(context, 70, 82, 27, 18, "#443889");
+      pixelRect(context, 72, 84, 23, 2, "#53f4df"); pixelRect(context, 73, 92, 20, 2, "#f751d1");
+    } else if (outfit.style === "astronaut") {
+      pixelRect(context, 71, 81, 26, 18, "#edf8ff"); pixelRect(context, 74, 86, 20, 4, "#72d4ea"); pixelRect(context, 79, 92, 4, 4, "#f8dc78");
+    } else {
+      pixelRect(context, 79, 89, 3, 3, outfit.accent || "#fff0d2");
+      pixelRect(context, 85, 89, 3, 3, outfit.accent || "#fff0d2");
+    }
+  }
+  if (neckwear?.style === "bowtie") {
+    pixelRect(context, 75, 80, 6, 5, neckwear.color); pixelRect(context, 84, 80, 6, 5, neckwear.color); pixelRect(context, 80, 81, 5, 4, neckwear.accent);
+  } else if (neckwear?.style === "scarf") {
+    pixelRect(context, 70, 79, 27, 5, neckwear.color); pixelRect(context, 88, 82, 6, 12, neckwear.color); pixelRect(context, 72, 80, 22, 2, neckwear.accent);
+  } else if (neckwear?.style === "sailor") {
+    pixelRect(context, 72, 80, 24, 4, neckwear.color); pixelRect(context, 74, 83, 7, 5, neckwear.accent); pixelRect(context, 87, 83, 7, 5, neckwear.accent); pixelRect(context, 80, 83, 6, 6, neckwear.color);
+  }
   pixelRect(context, 72, 98, 8, 10, "#643b35");
   pixelRect(context, 85, 98, 8, 10, "#643b35");
+  if (pawwear || outfit?.style === "socks") {
+    const color = pawwear?.color || outfit.color;
+    pixelRect(context, 72, 101, 8, 3, color); pixelRect(context, 85, 101, 8, 3, color);
+  }
   pixelRect(context, 73, 103, 6, 5, "#fff");
   pixelRect(context, 86, 103, 6, 5, "#fff");
   pixelRect(context, 66, 88, 5, 5, "#fff");
 
-  // Pointed ears and dark outline around the face.
-  pixelRect(context, 66, 45, 11, 19, "#643b35");
-  pixelRect(context, 85, 45, 11, 19, "#643b35");
-  pixelRect(context, 69, 48, 6, 12, "#f65a20");
-  pixelRect(context, 88, 48, 6, 12, "#f65a20");
-  pixelRect(context, 71, 49, 3, 7, "#fff0d2");
-  pixelRect(context, 89, 49, 3, 7, "#fff0d2");
-  pixelRect(context, 62, 56, 39, 25, "#643b35");
-  pixelRect(context, 66, 52, 31, 31, "#643b35");
-  pixelRect(context, 65, 57, 34, 21, "#f65a20");
-  pixelRect(context, 69, 54, 26, 27, "#f65a20");
+  // Rounded ears and the red panda's signature dark eye mask and white cheeks.
+  pixelRect(context, 64, 47, 15, 16, "#65372e"); pixelRect(context, 66, 44, 11, 20, "#65372e");
+  pixelRect(context, 85, 44, 11, 20, "#65372e"); pixelRect(context, 83, 47, 15, 16, "#65372e");
+  pixelRect(context, 68, 49, 8, 11, "#ff8242"); pixelRect(context, 87, 49, 8, 11, "#ff8242");
+  pixelRect(context, 70, 50, 4, 7, "#fff8e4"); pixelRect(context, 89, 50, 4, 7, "#fff8e4");
+  pixelRect(context, 62, 56, 39, 25, "#65372e");
+  pixelRect(context, 66, 52, 31, 31, "#65372e");
+  pixelRect(context, 65, 57, 34, 21, "#ed603c");
+  pixelRect(context, 69, 54, 26, 27, "#ff8242");
+  pixelRect(context, 67, 59, 13, 13, "#65372e"); pixelRect(context, 84, 59, 13, 13, "#65372e");
+  pixelRect(context, 69, 57, 8, 3, "#fff8e4"); pixelRect(context, 87, 57, 8, 3, "#fff8e4");
 
-  // Cream cheeks and a little pixel smile.
-  pixelRect(context, 68, 69, 13, 8, "#fff0d2");
-  pixelRect(context, 83, 69, 13, 8, "#fff0d2");
-  pixelRect(context, 75, 68, 15, 10, "#fff0d2");
+  // Fluffy pale cheek patches and a little pixel smile.
+  pixelRect(context, 65, 69, 16, 10, "#fff8e4");
+  pixelRect(context, 83, 69, 16, 10, "#fff8e4");
+  pixelRect(context, 75, 68, 15, 11, "#fff8e4");
   pixelRect(context, 61, 70, 5, 3, "#ff9bad");
   pixelRect(context, 63, 74, 5, 3, "#ff9bad");
   pixelRect(context, 99, 70, 5, 3, "#ff9bad");
   pixelRect(context, 97, 74, 5, 3, "#ff9bad");
-  const closedLeft = sleeping || petHovered || blink;
+  const closedLeft = sleeping || floatingHovered || blink;
   const closedRight = sleeping || blink;
-  if (closedLeft) pixelRect(context, 71, 64, 6, 2, "#653a38");
+  if (closedLeft) pixelRect(context, 70, 65, 9, 2, "#653a38");
   else {
-    pixelRect(context, 72, 61, 5, 8, "#653a38");
-    pixelRect(context, 73, 62, 2, 2, "#ffffff");
+    pixelRect(context, 70, 60, 9, 11, "#fff0d2"); pixelRect(context, 71, 61, 7, 9, "#fff");
+    pixelRect(context, 73, 62, 5, 8, "#563442"); pixelRect(context, 74, 63, 4, 6, "#291d31");
+    pixelRect(context, 74, 62, 2, 2, "#fff"); pixelRect(context, 77, 68, 2, 2, "#fff");
   }
-  if (closedRight) pixelRect(context, 87, 64, 6, 2, "#653a38");
+  if (closedRight) pixelRect(context, 86, 65, 9, 2, "#653a38");
   else {
-    pixelRect(context, 88, 61, 5, 8, "#653a38");
-    pixelRect(context, 89, 62, 2, 2, "#ffffff");
+    pixelRect(context, 86, 60, 9, 11, "#fff0d2"); pixelRect(context, 87, 61, 7, 9, "#fff");
+    pixelRect(context, 89, 62, 5, 8, "#563442"); pixelRect(context, 90, 63, 4, 6, "#291d31");
+    pixelRect(context, 90, 62, 2, 2, "#fff"); pixelRect(context, 93, 68, 2, 2, "#fff");
   }
   pixelRect(context, 80, 69, 4, 3, "#643b35");
   pixelRect(context, 81, 72, 2, 3, "#643b35");
   pixelRect(context, 78, 74, 4, 2, "#643b35");
   pixelRect(context, 82, 74, 4, 2, "#643b35");
+  if (itemFor("face")?.style === "glasses") {
+    const frame = itemFor("face").color;
+    pixelRect(context, 68, 60, 10, 2, frame); pixelRect(context, 68, 66, 10, 2, frame);
+    pixelRect(context, 68, 61, 2, 5, frame); pixelRect(context, 76, 61, 2, 5, frame);
+    pixelRect(context, 86, 60, 10, 2, frame); pixelRect(context, 86, 66, 10, 2, frame);
+    pixelRect(context, 86, 61, 2, 5, frame); pixelRect(context, 94, 61, 2, 5, frame);
+    pixelRect(context, 78, 62, 8, 2, frame);
+  }
+  if (pin?.style === "flower") {
+    pixelRect(context, 95, 84, 4, 4, pin.accent); pixelRect(context, 99, 88, 4, 4, pin.accent);
+    pixelRect(context, 95, 92, 4, 4, pin.accent); pixelRect(context, 91, 88, 4, 4, pin.accent);
+    pixelRect(context, 96, 88, 4, 4, pin.color);
+  }
   if (sleeping) {
     pixelRect(context, 102, 48, 8, 2, "#665a9a"); pixelRect(context, 108, 50, 2, 3, "#665a9a");
     pixelRect(context, 104, 53, 2, 2, "#665a9a"); pixelRect(context, 102, 55, 8, 2, "#665a9a");
@@ -3261,23 +3570,52 @@ function drawPixelFox(context, time, scale = 1) {
     pixelRect(context, 59, 54, 4, 4, "#ff8e9f"); pixelRect(context, 55, 58, 4, 4, "#ff8e9f");
     pixelRect(context, 99, 53, 4, 4, "#ff8e9f"); pixelRect(context, 103, 57, 4, 4, "#ff8e9f");
   }
-  const hat = PET_COSMETICS.find(item => item.id === appearance.hat);
-  if (hat && hat.style && hat.style !== "none") {
-    const color = hat.color || "#ff9db6";
-    const accent = hat.accent || "#fff0d2";
-    if (hat.style === "beret") {
-      pixelRect(context, 68, 46, 26, 5, "#643b35"); pixelRect(context, 71, 42, 22, 7, color); pixelRect(context, 75, 39, 15, 5, color); pixelRect(context, 73, 48, 17, 2, accent);
-    } else if (hat.style === "daisy") {
-      pixelRect(context, 94, 47, 4, 4, "#fff7da"); pixelRect(context, 98, 43, 4, 4, "#fff7da"); pixelRect(context, 102, 47, 4, 4, "#fff7da"); pixelRect(context, 98, 51, 4, 4, "#fff7da"); pixelRect(context, 98, 47, 4, 4, color);
-    } else if (hat.style === "crown") {
-      pixelRect(context, 70, 43, 24, 8, color); pixelRect(context, 72, 38, 4, 6, accent); pixelRect(context, 80, 35, 5, 9, accent); pixelRect(context, 89, 38, 4, 6, accent); pixelRect(context, 73, 47, 18, 2, "#e49b32");
-    } else if (hat.style === "wizard") {
-      pixelRect(context, 70, 47, 25, 4, "#403b78"); pixelRect(context, 75, 43, 17, 4, color); pixelRect(context, 78, 39, 12, 4, color); pixelRect(context, 82, 34, 5, 5, color); pixelRect(context, 85, 39, 3, 3, accent); pixelRect(context, 76, 46, 3, 3, accent);
-    } else if (hat.style === "bow") {
-      pixelRect(context, 95, 46, 7, 6, color); pixelRect(context, 103, 46, 7, 6, color); pixelRect(context, 100, 48, 5, 4, accent); pixelRect(context, 98, 53, 3, 4, color); pixelRect(context, 105, 53, 3, 4, color);
-    } else if (hat.style === "strawberry") {
-      pixelRect(context, 71, 42, 23, 8, color); pixelRect(context, 75, 39, 15, 5, color); pixelRect(context, 79, 36, 7, 4, color); pixelRect(context, 79, 35, 3, 4, accent); pixelRect(context, 85, 35, 3, 4, accent); pixelRect(context, 77, 43, 2, 2, "#fff4c2"); pixelRect(context, 87, 46, 2, 2, "#fff4c2");
+  const headwear = itemFor("head");
+  const headStyle = set?.style || headwear?.style;
+  const headColor = set?.color || headwear?.color || "#ff9db6";
+  const headAccent = set?.accent || headwear?.accent || "#fff0d2";
+  if (headStyle === "leaf") {
+    pixelRect(context, 75, 45, 5, 8, headColor); pixelRect(context, 79, 41, 5, 9, headAccent);
+    pixelRect(context, 84, 45, 5, 8, headColor); pixelRect(context, 79, 48, 5, 3, "#3f8f50");
+  } else if (headStyle === "headband") {
+    pixelRect(context, 68, 49, 28, 4, headColor); pixelRect(context, 76, 46, 7, 5, headAccent);
+    pixelRect(context, 79, 44, 3, 8, headColor);
+  } else if (headStyle === "pencil") {
+    pixelRect(context, 88, 48, 15, 3, headColor); pixelRect(context, 99, 46, 4, 4, headAccent); pixelRect(context, 87, 48, 3, 3, "#ed6861");
+  } else if (headStyle === "wizard") {
+    pixelRect(context, 70, 47, 25, 4, "#403b78"); pixelRect(context, 75, 43, 17, 4, headColor); pixelRect(context, 78, 39, 12, 4, headColor); pixelRect(context, 82, 34, 5, 5, headColor); pixelRect(context, 85, 39, 3, 3, headAccent); pixelRect(context, 76, 46, 3, 3, headAccent);
+  } else if (headStyle === "headphones") {
+    pixelRect(context, 68, 49, 5, 12, "#34334b"); pixelRect(context, 91, 49, 5, 12, "#34334b");
+    pixelRect(context, 70, 46, 24, 4, headColor); pixelRect(context, 67, 54, 7, 10, headColor); pixelRect(context, 90, 54, 7, 10, headColor);
+    pixelRect(context, 69, 57, 3, 4, headAccent); pixelRect(context, 92, 57, 3, 4, headAccent);
+  } else if (headStyle === "beret") {
+    pixelRect(context, 68, 46, 26, 5, "#643b35"); pixelRect(context, 71, 42, 22, 7, headColor); pixelRect(context, 75, 39, 15, 5, headColor); pixelRect(context, 73, 48, 17, 2, headAccent);
+  } else if (headStyle === "graduation") {
+    pixelRect(context, 68, 44, 30, 4, "#342b56"); pixelRect(context, 72, 40, 22, 4, "#4e427d");
+    pixelRect(context, 79, 38, 5, 3, headAccent); pixelRect(context, 95, 43, 2, 10, headAccent); pixelRect(context, 93, 51, 5, 2, headAccent);
+  } else if (headStyle === "astronaut") {
+    pixelRect(context, 64, 51, 4, 17, headAccent); pixelRect(context, 96, 51, 4, 17, headAccent);
+    pixelRect(context, 67, 47, 28, 4, headAccent); pixelRect(context, 67, 68, 28, 4, headAccent);
+    pixelRect(context, 70, 49, 22, 2, "#fff"); pixelRect(context, 65, 56, 3, 7, headColor); pixelRect(context, 96, 56, 3, 7, headColor);
+  } else if (headStyle === "royal") {
+    pixelRect(context, 70, 43, 24, 8, headColor); pixelRect(context, 72, 38, 4, 6, headAccent); pixelRect(context, 80, 35, 5, 9, headAccent); pixelRect(context, 89, 38, 4, 6, headAccent); pixelRect(context, 73, 47, 18, 2, "#e49b32");
+  } else if (headStyle === "gamer") {
+    pixelRect(context, 68, 49, 5, 12, "#342d5d"); pixelRect(context, 91, 49, 5, 12, "#342d5d");
+    pixelRect(context, 70, 46, 24, 4, headColor); pixelRect(context, 67, 54, 7, 10, headColor); pixelRect(context, 90, 54, 7, 10, headColor);
+    pixelRect(context, 69, 57, 3, 4, "#58f2df"); pixelRect(context, 92, 57, 3, 4, "#fa60dc");
+  }
+  if (happyMode) {
+    const shimmer = time % 900 < 690;
+    if (shimmer) {
+      for (const [x, y] of [[53, 60], [104, 54], [107, 78], [57, 84]]) {
+        pixelRect(context, x, y + 2, 2, 4, "#fff1a1"); pixelRect(context, x - 1, y + 3, 4, 2, "#ffc94d");
+      }
+      pixelRect(context, 109, 69, 5, 5, "#ffcf4a"); pixelRect(context, 110, 70, 2, 2, "#fff8cc");
     }
+  } else {
+    pixelRect(context, 104, 39, 22, 16, "#643b35"); pixelRect(context, 106, 41, 18, 12, "#fff");
+    pixelRect(context, 112, 43, 5, 7, "#6ccaf0"); pixelRect(context, 113, 42, 3, 2, "#6ccaf0");
+    pixelRect(context, 116, 46, 2, 2, "#d0f6ff");
   }
   context.restore();
 }
@@ -3288,13 +3626,20 @@ function drawPetCanvas(canvas, timestamp, withLandscape) {
   if (!context) return;
   context.imageSmoothingEnabled = false;
   context.clearRect(0, 0, canvas.width, canvas.height);
-  if (withLandscape) drawPixelLandscape(context, timestamp, petVisualState?.background);
-  drawPixelFox(context, timestamp, withLandscape ? .64 : 1);
+  if (withLandscape) {
+    context.save();
+    context.scale(canvas.width / 160, canvas.height / 120);
+    drawPixelLandscape(context, timestamp, petVisualState?.background);
+    context.restore();
+    return;
+  }
+  drawPixelRedPanda(context, timestamp, 1, canvas === petFloatingCanvas);
 }
 
 function animatePetScenes(timestamp) {
   if (user && !document.hidden) {
-    drawPetCanvas(petSceneCanvas, timestamp, true);
+    drawPetCanvas(petBackgroundCanvas, timestamp, true);
+    drawPetCanvas(petSceneCanvas, timestamp, false);
     drawPetCanvas(petFloatingCanvas, timestamp, false);
   }
   window.requestAnimationFrame(animatePetScenes);
@@ -3306,13 +3651,16 @@ function petPointerMove(event, canvas) {
   if (!rect.width || !rect.height) return;
   const x = (event.clientX - rect.left) / rect.width * 160;
   const y = (event.clientY - rect.top) / rect.height * 120;
-  const scale = canvas === petSceneCanvas ? .64 : 1;
-  const overFox = x >= 80 - 25 * scale && x <= 80 + 39 * scale
+  const scale = 1;
+  const overPanda = x >= 80 - 25 * scale && x <= 80 + 48 * scale
     && y >= 60 - 35 * scale && y <= 60 + 50 * scale;
-  if (overFox && !petHovered) petJumpUntil = performance.now() + 850;
-  petHovered = overFox;
+  if (canvas === petFloatingCanvas) {
+    if (overPanda && !petHovered) petFloatingJumpUntil = performance.now() + 850;
+    petHovered = overPanda;
+  }
+  return overPanda;
 }
-function petPointerLeave() { petHovered = false; }
+function petPointerLeave(canvas) { if (canvas === petFloatingCanvas) petHovered = false; }
 function petCanvasKeydown(event) {
   if (event.key !== "Enter" && event.key !== " ") return;
   event.preventDefault();
@@ -3321,9 +3669,11 @@ function petCanvasKeydown(event) {
 
 for (const canvas of [petSceneCanvas, petFloatingCanvas]) {
   canvas.addEventListener("pointermove", event => petPointerMove(event, canvas));
-  canvas.addEventListener("pointerleave", petPointerLeave);
+  canvas.addEventListener("pointerleave", () => petPointerLeave(canvas));
 }
-petSceneCanvas.addEventListener("click", () => petTalk("page"));
+petSceneCanvas.addEventListener("click", event => {
+  if (petPointerMove(event, petSceneCanvas)) petTalk("page");
+});
 petSceneCanvas.addEventListener("keydown", petCanvasKeydown);
 byId("pet-floating-button").addEventListener("click", () => petTalk("floating"));
 
@@ -3451,8 +3801,28 @@ function recordStudyDay() {
   if (days.includes(today)) return;
   days.push(today);
   saveProfileList(key, days);
+  const run = consecutiveStudyDaysEndingToday(days);
+  if (run === 3 || run === 7) {
+    const pet = readPetState();
+    pet.coins += 2;
+    savePetState(pet);
+    toast(run + "-day study streak! +2 bonus coins 🔥");
+    renderPet();
+  }
   renderStudyStreak();
   renderWeeklyTasks();
+}
+
+function consecutiveStudyDaysEndingToday(days) {
+  const dates = new Set(days);
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  let run = 0;
+  while (dates.has(localDateKey(date))) {
+    run++;
+    date.setDate(date.getDate() - 1);
+  }
+  return run;
 }
 
 function renderStudyStreak() {
@@ -3780,7 +4150,7 @@ function renderHistory() {
   const activeTopic = [...historyFolderTopic.values()][0] || "";
   if (activeTopic) {
     const topicAttempts = attempts.filter(attempt => String(attempt?.topic || "").toLowerCase() === activeTopic.toLowerCase());
-    const latestAttempt = topicAttempts[topicAttempts.length - 1];
+    const latestAttempt = topicAttempts[0];
     if (latestAttempt) list.append(attemptReviewCard(latestAttempt));
   }
   status("history-status");

@@ -16,17 +16,23 @@ public class QuizAttempt {
     private String topic;
     private int score;
     private int totalQuestions;
+    private final long completedAt;
 
     public QuizAttempt(String attemptId, String userId, String topic, int score, int totalQuestions) {
-        this(attemptId, userId, topic, score, totalQuestions, new Mistake[0]);
+        this(attemptId, userId, topic, score, totalQuestions, new Mistake[0], new Review[0], System.currentTimeMillis());
     }
 
     public QuizAttempt(String attemptId, String userId, String topic, int score, int totalQuestions, Mistake[] mistakes) {
-        this(attemptId, userId, topic, score, totalQuestions, mistakes, reviewsFromMistakes(mistakes));
+        this(attemptId, userId, topic, score, totalQuestions, mistakes, reviewsFromMistakes(mistakes), System.currentTimeMillis());
     }
 
     public QuizAttempt(String attemptId, String userId, String topic, int score, int totalQuestions,
             Mistake[] mistakes, Review[] reviews) {
+        this(attemptId, userId, topic, score, totalQuestions, mistakes, reviews, System.currentTimeMillis());
+    }
+
+    private QuizAttempt(String attemptId, String userId, String topic, int score, int totalQuestions,
+            Mistake[] mistakes, Review[] reviews, long completedAt) {
         this.mistakes = mistakes == null ? new Mistake[0] : mistakes;
         this.reviews = reviews == null ? new Review[0] : reviews;
         this.attemptId = attemptId;
@@ -34,6 +40,7 @@ public class QuizAttempt {
         this.topic = topic;
         this.score = score;
         this.totalQuestions = totalQuestions;
+        this.completedAt = completedAt;
     }
 
     public String getAttemptId() { return attemptId; }
@@ -41,6 +48,7 @@ public class QuizAttempt {
     public String getTopic() { return topic; }
     public int getScore() { return score; }
     public int getTotalQuestions() { return totalQuestions; }
+    public long getCompletedAt() { return completedAt; }
     public Mistake[] getMistakes() { return mistakes; }
     public Review[] getReviews() { return reviews; }
     public void setTopic(String topic) { this.topic = topic; }
@@ -52,6 +60,12 @@ public class QuizAttempt {
         for (int i = 5; i < parts.length; i++) {
             if (parts[i].equals("R")) { reviewMarker = i; break; }
         }
+        int completionMarker = -1;
+        if (reviewMarker >= 0) {
+            for (int i = reviewMarker + 1; i < parts.length; i++) {
+                if (parts[i].equals("C")) { completionMarker = i; break; }
+            }
+        }
         int mistakeEnd = reviewMarker >= 0 ? reviewMarker : parts.length;
         int mistakeCount = Math.max(0, (mistakeEnd - 5) / 3);
         Mistake[] mistakes = new Mistake[mistakeCount];
@@ -60,9 +74,14 @@ public class QuizAttempt {
             mistakes[i] = new Mistake(decode(parts[field]), decode(parts[field + 1]), decode(parts[field + 2]));
         }
         Review[] reviews = reviewMarker < 0 ? reviewsFromMistakes(mistakes)
-                : readReviews(parts, reviewMarker + 1);
+                : readReviews(parts, reviewMarker + 1, completionMarker < 0 ? parts.length : completionMarker);
+        long completedAt = 0;
+        if (completionMarker >= 0 && completionMarker + 1 < parts.length) {
+            try { completedAt = Long.parseLong(parts[completionMarker + 1]); }
+            catch (NumberFormatException ignored) { completedAt = 0; }
+        }
         return new QuizAttempt(parts[0], parts[1], decodeTopic(parts[2]), Integer.parseInt(parts[3]),
-                Integer.parseInt(parts[4]), mistakes, reviews);
+                Integer.parseInt(parts[4]), mistakes, reviews, completedAt);
     }
 
     /**
@@ -80,9 +99,9 @@ public class QuizAttempt {
         }
     }
 
-    private static Review[] readReviews(String[] parts, int start) {
-        if ((parts.length - start) % 4 != 0) return new Review[0];
-        Review[] reviews = new Review[(parts.length - start) / 4];
+    private static Review[] readReviews(String[] parts, int start, int end) {
+        if ((end - start) % 4 != 0) return new Review[0];
+        Review[] reviews = new Review[(end - start) / 4];
         for (int i = 0; i < reviews.length; i++) {
             int field = start + i * 4;
             reviews[i] = new Review(decode(parts[field]), decode(parts[field + 1]), decode(parts[field + 2]),
@@ -121,6 +140,7 @@ public class QuizAttempt {
             line.append('|').append(encode(review.prompt())).append('|').append(encode(review.answer()))
                     .append('|').append(encode(review.expected())).append('|').append(review.correct());
         }
+        if (completedAt > 0) line.append("|C|").append(completedAt);
         return line.toString();
     }
 }
