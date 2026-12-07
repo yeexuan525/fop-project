@@ -56,6 +56,19 @@ const THEME_KEY = "study-tutor-theme";
 let authMode = "login";
 let user;
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    advancePetActiveTime(Date.now(), true);
+    petActiveTickAt = 0;
+    return;
+  }
+  petActiveTickAt = user ? Date.now() : 0;
+});
+window.addEventListener("pagehide", () => {
+  if (!user) return;
+  advancePetActiveTime(Date.now(), true);
+  petActiveTickAt = 0;
+});
+window.addEventListener("pageshow", () => {
   petActiveTickAt = user && !document.hidden ? Date.now() : 0;
 });
 let progress;
@@ -130,7 +143,7 @@ async function api(route, options) {
         continue;
       }
       throw new Error(videoSearch
-        ? "Video search is temporarily unavailable. Reopen SCOREUP and refresh the search."
+        ? "Can't reach SCOREUP's Java server. Run the project in NetBeans, open the URL shown in Output, then refresh."
         : "SCOREUP is offline right now. Reopen the local app and try again.");
     }
   }
@@ -775,7 +788,11 @@ async function enterWorkspace(account, newSignup = false) {
   renderWeeklyTasks();
   renderPet();
   renderWeeklyXpChart();
-  if (!petCountdownInterval) petCountdownInterval = window.setInterval(() => { if (user) renderPet(); }, 1000);
+  if (!petCountdownInterval) petCountdownInterval = window.setInterval(() => {
+    if (!user) return;
+    advancePetActiveTime();
+    renderPet();
+  }, 1000);
   if (!dailyStudyRefreshInterval) dailyStudyRefreshInterval = window.setInterval(() => {
     renderDailyStudyTime();
     if (user) {
@@ -783,7 +800,6 @@ async function enterWorkspace(account, newSignup = false) {
       ensureDailyCheckIn();
       renderDailyTasks();
       renderWeeklyTasks();
-      advancePetActiveTime();
       renderPet();
       renderWeeklyXpChart();
     }
@@ -3244,12 +3260,11 @@ function petReact(message, surface = "page") {
   }
 }
 
-function advancePetActiveTime() {
+function advancePetActiveTime(now = Date.now(), flushHidden = false) {
   if (!user) return;
-  const now = Date.now();
-  if (document.hidden) { petActiveTickAt = 0; return; }
+  if (document.hidden && !flushHidden) { petActiveTickAt = 0; return; }
   const elapsedSinceTick = petActiveTickAt ? Math.floor((now - petActiveTickAt) / 1000) : 0;
-  const elapsed = elapsedSinceTick > 0 && elapsedSinceTick <= 60 ? elapsedSinceTick : 0;
+  const elapsed = Math.max(0, elapsedSinceTick);
   petActiveTickAt = now;
   if (!elapsed) return;
   const pet = readPetState();
