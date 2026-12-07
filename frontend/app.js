@@ -48,7 +48,7 @@ let dailyStudyRefreshInterval = 0;
 let petCountdownInterval = 0;
 let petActiveTickAt = 0;
 const MAX_UPLOAD = 10 * 1024 * 1024;
-const ALLOWED_EXTENSIONS = ["pdf", "docx", "pptx", "txt", "png", "jpg", "jpeg", "webp"];
+const ALLOWED_EXTENSIONS = ["pdf", "docx", "ppt", "pptx", "txt", "png", "jpg", "jpeg", "webp"];
 const TIMER_CHOICES = [0, 900, 1800, 3600];
 const FAVORITES_TOPIC = "__favorites__";
 const THEME_KEY = "study-tutor-theme";
@@ -4259,10 +4259,9 @@ byId("quick-review").addEventListener("click", () => {
 function validateFile(file) {
   if (!file) return "";
   const extension = file.name.slice(file.name.lastIndexOf(".") + 1).toLowerCase();
-  if (extension === "ppt") return "This is an older .ppt file. In PowerPoint, use File > Save As > PowerPoint Presentation (.pptx), or export it as PDF, then upload the new file.";
   if (!file.size) return "That file is empty. Choose a file containing your study material.";
   if (!ALLOWED_EXTENSIONS.includes(extension)) {
-    return "Unsupported file type" + (extension ? " (." + extension + ")" : "") + ". Upload a PDF, DOCX, PPTX, TXT, PNG, JPG or WebP file.";
+    return "Unsupported file type" + (extension ? " (." + extension + ")" : "") + ". Upload a PPT, PPTX, PDF, DOCX, TXT, PNG, JPG or WebP file.";
   }
   if (file.size > MAX_UPLOAD) return "That file is " + formatSize(file.size) + ". Choose a file no larger than 10 MB.";
   return "";

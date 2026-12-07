@@ -45,7 +45,7 @@ final class LearningMaterial {
     /** Reads supported text or Office material while enforcing upload limits. */
     static String readText(String extension, byte[] data) throws InvalidQuizInputException {
         if (extension.equals("ppt")) {
-            throw new InvalidQuizInputException("Legacy .ppt files are not supported. Convert the presentation to PPTX or PDF and upload it again.");
+            throw new InvalidQuizInputException("This PPT file was saved, but its older format cannot be read for AI quizzes. Open it in PowerPoint and save it as .pptx to use quiz generation.");
         }
         if (data.length > FILE_LIMIT) throw new InvalidQuizInputException("The file exceeds the 10 MB upload limit.");
         if (extension.equals("txt")) return validate(new String(data, StandardCharsets.UTF_8));

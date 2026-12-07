@@ -39,7 +39,7 @@ public class WebServer {
     private static final long SESSION_LIFETIME = 8 * 60 * 60 * 1000L;
     /** Longest practice timer offered in the UI: 1 hour. */
     private static final int MAX_SECONDS = 3600;
-    private static final String[] MATERIAL_EXTENSIONS = {"pdf", "docx", "pptx", "txt", "png", "jpg", "jpeg", "webp"};
+    private static final String[] MATERIAL_EXTENSIONS = {"pdf", "docx", "ppt", "pptx", "txt", "png", "jpg", "jpeg", "webp"};
     private static final String[] IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"};
     private static Session[] sessions = new Session[16];
     private static int sessionCount;
@@ -838,7 +838,7 @@ public class WebServer {
         int dot = title.lastIndexOf('.');
         String extension = dot < 0 ? "" : title.substring(dot + 1).toLowerCase(Locale.ROOT);
         if (!isSupportedMaterialExtension(extension)) {
-            throw new InvalidQuizInputException("Upload a PDF, DOCX, PPTX, TXT, PNG, JPG or WebP file.");
+            throw new InvalidQuizInputException("Upload a PPT, PPTX, PDF, DOCX, TXT, PNG, JPG or WebP file.");
         }
         String mimeType = switch (extension) {
             case "png" -> "image/png";
