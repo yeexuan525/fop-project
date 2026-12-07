@@ -19,7 +19,6 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.time.Duration;
@@ -102,6 +101,7 @@ public class WebServer {
 
     /** Loads saved data and starts the local website server. */
     public static void main(String[] args) throws IOException {
+        AppStorage.initialize();
         FILES.loadAllData(MANAGER);
         loadFavorites();
         loadMaterials();
@@ -110,8 +110,9 @@ public class WebServer {
         SCHEDULE.load();
         AVATARS.load();
         String environmentPort = System.getenv("PORT");
-        int port = args.length > 0 ? Integer.parseInt(args[0])
-                : environmentPort == null || environmentPort.isBlank() ? 8080 : Integer.parseInt(environmentPort);
+        int port = environmentPort != null && !environmentPort.isBlank()
+                ? Integer.parseInt(environmentPort.trim())
+                : args.length == 0 ? 8080 : Integer.parseInt(args[0]);
         String bindAddress = System.getenv("HOST");
         if (bindAddress == null || bindAddress.isBlank()) {
             bindAddress = environmentPort == null || environmentPort.isBlank() ? "127.0.0.1" : "0.0.0.0";
@@ -131,7 +132,7 @@ public class WebServer {
     }
 
     private static void loadFavorites() {
-        Path file = Path.of("favorites.txt");
+        Path file = AppStorage.path("favorites.txt");
         if (!Files.exists(file)) return;
         try {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
@@ -201,14 +202,14 @@ public class WebServer {
             favorites[--favoriteCount] = null;
         }
         try {
-            Path temporary = Files.createTempFile(Path.of("."), "favorites-", ".tmp");
+            Path temporary = Files.createTempFile(AppStorage.path("."), "favorites-", ".tmp");
             try {
                 StringBuilder contents = new StringBuilder();
                 for (int i = 0; i < favoriteCount; i++) {
                     contents.append(favorites[i].userId()).append('|').append(favorites[i].questionId()).append(System.lineSeparator());
                 }
                 Files.writeString(temporary, contents, StandardCharsets.UTF_8);
-                Files.move(temporary, Path.of("favorites.txt"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                Files.move(temporary, AppStorage.path("favorites.txt"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } finally {
                 Files.deleteIfExists(temporary);
             }
@@ -231,7 +232,7 @@ public class WebServer {
             return;
         }
         if (!GmailMailer.isConfigured()) {
-            throw new InvalidQuizInputException("Password reset email is not ready yet. The project owner must set up a sender Gmail in config.txt (SMTP_USER and SMTP_APP_PASSWORD) before reset emails can be sent.");
+            throw new InvalidQuizInputException("Password reset email is not ready yet. Set SMTP_USER and SMTP_APP_PASSWORD as environment variables or in config.txt before reset emails can be sent.");
         }
         String cooldownKey = account.getUserId().toLowerCase(Locale.ROOT);
         long now = System.currentTimeMillis();
@@ -327,7 +328,7 @@ public class WebServer {
     }
 
     private static void loadMaterials() {
-        Path file = Path.of("materials.txt");
+        Path file = AppStorage.path("materials.txt");
         if (!Files.exists(file)) return;
         try {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
@@ -346,7 +347,7 @@ public class WebServer {
     }
 
     private static void loadFolders() {
-        Path file = Path.of("folders.txt");
+        Path file = AppStorage.path("folders.txt");
         if (!Files.exists(file)) return;
         try {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
@@ -361,7 +362,7 @@ public class WebServer {
     }
 
     private static void loadChatTurns() {
-        Path file = Path.of("ai_chats.txt");
+        Path file = AppStorage.path("ai_chats.txt");
         if (!Files.exists(file)) return;
         try {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
@@ -482,7 +483,7 @@ public class WebServer {
             if (!item.userId().equalsIgnoreCase(userId) || !item.folder().equalsIgnoreCase(folder)
                     || !item.topic().equalsIgnoreCase(topic)) continue;
             String extension = item.storedName().substring(item.storedName().lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-            Path file = Path.of("materials", item.storedName());
+            Path file = AppStorage.path("materials", item.storedName());
             if (!Files.isRegularFile(file)) continue;
             byte[] data = Files.readAllBytes(file);
             /* Let Gemini read PDFs directly. The lightweight local PDF extractor can
@@ -493,7 +494,7 @@ public class WebServer {
                     attachment = data;
                     mimeType = "application/pdf";
                 }
-            } else if (List.of("docx", "pptx", "txt").contains(extension)) {
+            } else if (extension.equals("docx") || extension.equals("pptx") || extension.equals("txt")) {
                 try {
                     String text = LearningMaterial.readText(extension, data).replaceAll("\\s+", " ").strip();
                     if (!text.isEmpty()) {
@@ -501,7 +502,7 @@ public class WebServer {
                         context.append(text, 0, Math.min(text.length(), 4000 - context.length()));
                     }
                 } catch (InvalidQuizInputException unreadable) { /* Skip unreadable text; other saved files can still inform Gemini. */ }
-            } else if (attachment == null && List.of("png", "jpg", "jpeg", "webp").contains(extension)) {
+            } else if (attachment == null && isSupportedImageExtension(extension)) {
                 attachment = data;
                 mimeType = switch (extension) {
                     case "png" -> "image/png";
@@ -689,8 +690,8 @@ public class WebServer {
 
     private static String youtubeApiKey() throws IOException {
         String key = System.getenv("YOUTUBE_API_KEY");
-        if (key != null && !key.isBlank()) return key.strip();
-        Path config = Path.of("config.txt");
+        if (key != null && !key.isBlank()) return key.trim();
+        Path config = AppStorage.path("config.txt");
         if (!Files.exists(config)) return "";
         for (String line : Files.readAllLines(config, StandardCharsets.UTF_8)) {
             if (line.startsWith("YOUTUBE_API_KEY=")) return line.substring("YOUTUBE_API_KEY=".length()).strip();
@@ -803,14 +804,14 @@ public class WebServer {
 
     private static synchronized void saveMaterial(String userId, String title, String topic, byte[] data,
             String extension, int questionStart, String folder) throws IOException {
-        Files.createDirectories(Path.of("materials"));
+        Files.createDirectories(AppStorage.path("materials"));
         String id = UUID.randomUUID().toString();
         String storedName = id + "." + extension;
         String[] questionIds = new String[MANAGER.getQuestionCount() - questionStart];
         for (int i = questionStart; i < MANAGER.getQuestionCount(); i++) questionIds[i - questionStart] = MANAGER.getQuestions()[i].getQuestionId();
         if (folder.equalsIgnoreCase("Others")) ensureOthersFolder(userId);
         MaterialItem item = new MaterialItem(id, userId, title, topic, folder, storedName, questionIds);
-        Path target = Path.of("materials", storedName);
+        Path target = AppStorage.path("materials", storedName);
         Files.write(target, data);
         if (materialCount == materials.length) materials = Arrays.copyOf(materials, materials.length * 2);
         materials[materialCount++] = item;
@@ -866,11 +867,11 @@ public class WebServer {
             throw new InvalidQuizInputException("This picture does not match its file type.");
         }
         if (extension.equals("pptx") || extension.equals("docx")) LearningMaterial.readText(extension, data);
-        Files.createDirectories(Path.of("materials"));
+        Files.createDirectories(AppStorage.path("materials"));
         String id = UUID.randomUUID().toString();
         String storedName = id + "." + extension;
         MaterialItem item = new MaterialItem(id, session.user.getUserId(), title, topic, folder, storedName, new String[0]);
-        Path target = Path.of("materials", storedName);
+        Path target = AppStorage.path("materials", storedName);
         Files.write(target, data);
         if (materialCount == materials.length) materials = Arrays.copyOf(materials, materials.length * 2);
         materials[materialCount++] = item;
@@ -916,12 +917,13 @@ public class WebServer {
     }
 
     private static void writeTextFile(String filename, int count, java.util.function.IntFunction<String> line) throws IOException {
-        Path temporary = Files.createTempFile(Path.of("."), filename + "-", ".tmp");
+        Path target = AppStorage.path(filename);
+        Path temporary = Files.createTempFile(target.getParent(), filename + "-", ".tmp");
         try {
             StringBuilder contents = new StringBuilder();
             for (int i = 0; i < count; i++) contents.append(line.apply(i)).append(System.lineSeparator());
             Files.writeString(temporary, contents, StandardCharsets.UTF_8);
-            Files.move(temporary, Path.of(filename), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } finally { Files.deleteIfExists(temporary); }
     }
 
@@ -1186,7 +1188,7 @@ public class WebServer {
             materials[materialCount] = null;
             writeMaterials();
             if (removeFolder) writeFolders();
-            Files.deleteIfExists(Path.of("materials", item.storedName()));
+            Files.deleteIfExists(AppStorage.path("materials", item.storedName()));
         } catch (IOException e) {
             MANAGER.restoreQuestions(previousQuestions);
             MANAGER.restoreAttempts(previousAttempts);
@@ -1615,7 +1617,7 @@ public class WebServer {
         if (count < 1 || count > 20) throw new InvalidQuizInputException("Choose between 1 and 20 questions.");
         String type = getParam(query, "type").toLowerCase(Locale.ROOT);
         if (!type.equals("mcq") && !type.equals("fill") && !type.equals("mixed")) type = "mixed";
-        Path source = Path.of("materials", item.storedName());
+        Path source = AppStorage.path("materials", item.storedName());
         if (!Files.isRegularFile(source)) throw new InvalidQuizInputException("This saved file is missing. Upload it again to use it.");
         byte[] data = Files.readAllBytes(source);
         String extension = item.storedName().substring(item.storedName().lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);

@@ -16,7 +16,7 @@ public final class AvatarStore {
 
     /** Loads saved profile pictures from avatars.txt. */
     public void load() throws IOException {
-        Path file = Path.of("avatars.txt");
+        Path file = AppStorage.path("avatars.txt");
         if (!Files.exists(file)) return;
         for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
             String[] fields = line.split("\\|", -1);
@@ -62,8 +62,8 @@ public final class AvatarStore {
     }
 
     private void write() throws IOException {
-        Path target = Path.of("avatars.txt");
-        Path temporary = Files.createTempFile(Path.of("."), "avatars-", ".tmp");
+        Path target = AppStorage.path("avatars.txt");
+        Path temporary = Files.createTempFile(target.getParent(), "avatars-", ".tmp");
         try {
             StringBuilder text = new StringBuilder();
             for (int i = 0; i < avatarCount; i++) text.append(avatars[i].userId()).append('|')

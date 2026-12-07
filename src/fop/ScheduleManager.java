@@ -19,7 +19,7 @@ public final class ScheduleManager {
 
     /** Loads saved calendar events while skipping invalid or incomplete file lines. */
     public void load() throws IOException {
-        Path file = Path.of("schedule.txt");
+        Path file = AppStorage.path("schedule.txt");
         if (!Files.exists(file)) return;
         for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
             String[] fields = line.split("\\|", -1);
@@ -142,8 +142,8 @@ public final class ScheduleManager {
     }
 
     private void save() throws IOException {
-        Path target = Path.of("schedule.txt");
-        Path temporary = Files.createTempFile(Path.of("."), "schedule-", ".tmp");
+        Path target = AppStorage.path("schedule.txt");
+        Path temporary = Files.createTempFile(target.getParent(), "schedule-", ".tmp");
         try {
             StringBuilder text = new StringBuilder();
             for (int i = 0; i < eventCount; i++) {
