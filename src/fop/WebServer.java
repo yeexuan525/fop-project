@@ -17,7 +17,6 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.List;
@@ -1055,13 +1054,15 @@ public class WebServer {
             case "/", "/index.html" -> "index.html";
             case "/style.css" -> "style.css";
             case "/app.js" -> "app.js";
+            case "/favicon.svg" -> "favicon.svg";
             default -> null;
         };
         if (file == null || !exchange.getRequestMethod().equals("GET")) {
             send(exchange, 404, "text/plain", "Not found");
             return;
         }
-        String type = file.endsWith(".css") ? "text/css" : file.endsWith(".js") ? "application/javascript" : "text/html";
+        String type = file.endsWith(".css") ? "text/css" : file.endsWith(".js") ? "application/javascript"
+                : file.endsWith(".svg") ? "image/svg+xml" : "text/html";
         /* CSS and JS change as the project is edited, so a short cache keeps the
            workspace fresh after each restart instead of pinning an old layout. */
         if (!type.equals("text/html")) exchange.getResponseHeaders().set("Cache-Control", "no-cache");
@@ -1496,14 +1497,21 @@ public class WebServer {
         if (topics.size() == 1 && "__favorites__".equals(topics.get(0))) {
             all = getFavoriteQuestions(session.user.getUserId());
         } else {
-            ArrayList<Question> combined = new ArrayList<>();
-            for (String topic : topics) {
-                Question[] topicQuestions = MANAGER.getQuestionsByTopic(topic);
+            Question[][] groupedQuestions = new Question[topics.size()][];
+            int totalQuestions = 0;
+            for (int i = 0; i < topics.size(); i++) {
+                Question[] topicQuestions = MANAGER.getQuestionsByTopic(topics.get(i));
                 if (topicQuestions.length == 0) throw new InvalidQuizInputException("A selected topic has no questions yet.");
-                if (combined.isEmpty()) attemptTopic = topicQuestions[0].getTopic();
-                combined.addAll(Arrays.asList(topicQuestions));
+                if (i == 0) attemptTopic = topicQuestions[0].getTopic();
+                groupedQuestions[i] = topicQuestions;
+                totalQuestions += topicQuestions.length;
             }
-            all = combined.toArray(Question[]::new);
+            all = new Question[totalQuestions];
+            int offset = 0;
+            for (Question[] topicQuestions : groupedQuestions) {
+                System.arraycopy(topicQuestions, 0, all, offset, topicQuestions.length);
+                offset += topicQuestions.length;
+            }
         }
         if (all.length == 0) throw new InvalidQuizInputException("No questions are available for these topics yet.");
         Question[] selected = all;
@@ -1730,12 +1738,21 @@ public class WebServer {
 
     private static String[] getParams(String query, String key) {
         if (query == null) return new String[0];
-        ArrayList<String> values = new ArrayList<>();
-        for (String pair : query.split("&")) {
+        String[] pairs = query.split("&");
+        int count = 0;
+        for (String pair : pairs) {
             String[] parts = pair.split("=", 2);
-            if (parts.length == 2 && parts[0].equals(key)) values.add(URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+            if (parts.length == 2 && parts[0].equals(key)) count++;
         }
-        return values.toArray(String[]::new);
+        String[] values = new String[count];
+        int index = 0;
+        for (String pair : pairs) {
+            String[] parts = pair.split("=", 2);
+            if (parts.length == 2 && parts[0].equals(key)) {
+                values[index++] = URLDecoder.decode(parts[1], StandardCharsets.UTF_8);
+            }
+        }
+        return values;
     }
 
     private static byte[] readBytes(HttpExchange exchange, int limit) throws IOException, InvalidQuizInputException {

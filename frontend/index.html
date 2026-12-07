@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#3d51e8">
   <meta name="description" content="SCOREUP turns your learning materials into quizzes, tracks your progress, and helps you study with confidence.">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>SCOREUP | Student workspace</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
@@ -88,6 +89,7 @@
       <div class="sidebar-brand-row"><div class="brand"><span class="brand-symbol" aria-hidden="true">✦</span><span class="sidebar-brand-name">SCOREUP</span></div><button id="sidebar-toggle" class="sidebar-collapse-toggle" type="button" aria-label="Minimize sidebar" aria-pressed="false" title="Minimize sidebar"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4.75" y="4.75" width="14.5" height="14.5" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 5.5v13" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></div>
       <nav aria-label="Study workspace">
         <a href="#dashboard" data-page="dashboard" title="Your progress and next study steps"><span aria-hidden="true">▦</span><span class="nav-label">Overview</span></a>
+        <a href="#pet" data-page="pet" title="Care for your study companion"><span aria-hidden="true">🐾</span><span class="nav-label">My Pet</span></a>
         <a href="#schedule" data-page="schedule" title="Plan study sessions and reminders"><span aria-hidden="true">▦</span><span class="nav-label">Calendar</span></a>
         <a href="#materials" data-page="materials" title="Organize folders and learning materials"><span aria-hidden="true">▤</span><span class="nav-label">Materials</span></a>
         <a href="#practice" data-page="practice" title="Take quizzes from your topics"><span aria-hidden="true">▷</span><span class="nav-label">Practice</span></a>
@@ -122,12 +124,27 @@
           <article class="card metric"><span>Completed quizzes</span><strong id="metric-attempts">0</strong></article>
           <article class="card metric"><span>Average accuracy (%)</span><strong id="metric-accuracy">—</strong></article>
           <article class="card metric"><span>Study time today</span><strong id="metric-study-time">0m</strong></article>
-          <article class="card metric streak-metric">
-            <div class="streak-title"><span>Learning streak</span><span class="streak-total" aria-label="Total study days"><span aria-hidden="true">🔥</span><strong id="streak-days">0</strong><span>days</span></span></div>
-            <strong id="metric-streak" class="streak-message">Glowing</strong>
-            <div id="streak-week" class="streak-week" aria-label="Study activity this week"></div>
+          <article class="card metric streak-metric streak-calendar-card">
+            <button id="streak-calendar-open" class="streak-calendar-trigger" type="button" aria-haspopup="dialog" aria-controls="streak-calendar-dialog" aria-label="Open your study streak calendar">
+              <div class="streak-title"><span>Learning streak</span><span class="streak-title-actions"><span class="streak-total" aria-label="Total study days"><span aria-hidden="true">🔥</span><strong id="streak-days">0</strong><span>days</span></span><span class="streak-calendar-chevron" aria-hidden="true">›</span></span></div>
+              <strong id="metric-streak" class="streak-message">Glowing</strong>
+              <div id="streak-week" class="streak-week" aria-label="Study activity this week"></div>
+            </button>
           </article>
         </div>
+        <dialog id="streak-calendar-dialog" class="streak-calendar-dialog" aria-labelledby="streak-calendar-title">
+          <div class="streak-calendar-content">
+            <header class="streak-calendar-header">
+              <div class="streak-calendar-mascot" aria-hidden="true">🔥</div>
+              <div><span class="eyebrow">YOUR STUDY JOURNEY</span><h2 id="streak-calendar-title">Every day adds up</h2><p id="streak-calendar-total" class="muted small">0 study days</p></div>
+              <button id="streak-calendar-close" class="streak-calendar-close" type="button" aria-label="Close study calendar">×</button>
+            </header>
+            <div class="streak-calendar-month-nav"><button id="streak-calendar-previous" type="button" aria-label="Previous month">‹</button><strong id="streak-calendar-month"></strong><button id="streak-calendar-next" type="button" aria-label="Next month">›</button></div>
+            <div class="streak-calendar-weekdays" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+            <div id="streak-calendar-grid" class="streak-calendar-grid" role="grid" aria-label="Your study days"></div>
+            <p class="streak-calendar-legend"><span></span> You showed up and studied</p>
+          </div>
+        </dialog>
         <div class="dashboard-grid">
           <article class="card">
             <h2>Weakest Topic / Focus Area Spotlight</h2>
@@ -143,10 +160,40 @@
           </article>
         </div>
         <article class="card daily-task-card">
-          <div class="daily-task-heading"><h2>Daily tasks</h2><span id="daily-task-count" class="muted small">0 / 6 claimed</span></div>
-          <progress id="daily-task-progress" class="daily-task-progress" max="6" value="0" aria-label="Daily tasks claimed"></progress>
-          <div id="daily-task-list" class="daily-task-list"></div>
-          <p id="daily-task-complete" class="daily-task-complete" hidden>Yay! All done for today — One step closer to leveling up 🌱✨</p>
+          <div class="task-tabs" role="tablist" aria-label="Rewards and online time">
+            <button id="task-tab-daily" class="task-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="task-panel-daily" data-task-tab="daily">Daily tasks</button>
+            <button id="task-tab-weekly" class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="task-panel-weekly" data-task-tab="weekly">Weekly tasks</button>
+            <button id="task-tab-online" class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="task-panel-online" data-task-tab="online">Online time</button>
+          </div>
+          <section id="task-panel-daily" class="task-panel" role="tabpanel" aria-labelledby="task-tab-daily">
+            <div class="daily-task-heading"><span id="daily-task-count" class="muted small">0 / 6 claimed</span></div>
+            <progress id="daily-task-progress" class="daily-task-progress" max="6" value="0" aria-label="Daily tasks claimed"></progress>
+            <div id="daily-task-list" class="daily-task-list"></div>
+            <p id="daily-task-complete" class="daily-task-complete" hidden>Yay! All done for today — One step closer to leveling up 🌱✨</p>
+          </section>
+          <section id="task-panel-weekly" class="task-panel" role="tabpanel" aria-labelledby="task-tab-weekly" hidden>
+            <div class="daily-task-heading"><span id="weekly-task-count" class="muted small">0 / 8 claimed</span><span id="weekly-task-period" class="muted small"></span></div>
+            <progress id="weekly-task-progress" class="daily-task-progress" max="8" value="0" aria-label="Weekly tasks claimed"></progress>
+            <div id="weekly-task-list" class="daily-task-list"></div>
+            <p id="weekly-task-complete" class="daily-task-complete" hidden>All weekly rewards collected. New tasks arrive Monday.</p>
+          </section>
+          <section id="task-panel-online" class="task-panel" role="tabpanel" aria-labelledby="task-tab-online" hidden>
+            <div class="online-time-stats">
+              <article class="online-time-stat"><span>Today</span><strong id="pet-daily-online-time">0m</strong><small>Resets each day</small></article>
+              <article class="online-time-stat"><span>Total online</span><strong id="pet-total-online-time">0m</strong><small>Across all sessions</small></article>
+            </div>
+            <div class="online-milestone-card">
+              <div class="online-water-heading"><strong>Lifetime online rewards</strong><span id="online-milestone-next" class="muted small"></span></div>
+              <progress id="online-milestone-progress" max="1800" value="0" aria-label="Progress to the next lifetime online reward"></progress>
+              <div id="online-milestone-progress-copy" class="muted small"></div>
+              <p class="muted small">Every checkpoint automatically earns 5 XP and 2 water.</p>
+            </div>
+            <div class="online-water-goal">
+              <div class="online-water-heading"><strong>Daily water rewards</strong><span class="muted small">Resets daily</span></div>
+              <div id="online-water-checkpoints" class="online-water-checkpoints"></div>
+              <p class="muted small">Collect each water reward here when it unlocks.</p>
+            </div>
+          </section>
         </article>
         <article class="card achievement-card">
           <details id="achievement-disclosure" class="achievement-disclosure">
@@ -160,6 +207,52 @@
               <div id="achievements" class="achievements"></div>
             </div>
           </details>
+        </article>
+      </section>
+
+      <section id="pet" class="view" hidden>
+        <header class="page-heading"><h1>My Pet</h1><p>Your study buddy is here for a little encouragement.</p></header>
+        <article class="card pet-card">
+          <div class="pet-topbar">
+            <div class="pet-name-block"><span class="eyebrow">YOUR COMPANION</span><h2 id="pet-name-display">Pip</h2></div>
+            <div class="pet-inventory" aria-label="Available pet supplies">
+              <strong>Available</strong>
+              <span class="pet-supply"><span aria-hidden="true">🍖</span><span id="pet-food-count">0</span> food</span>
+              <span class="pet-supply"><span aria-hidden="true">💧</span><span id="pet-water-count">0</span> water</span>
+            </div>
+          </div>
+          <form id="pet-name-form" class="pet-rename-form">
+            <label for="pet-name-input">Pet name</label>
+            <input id="pet-name-input" name="petName" type="text" maxlength="24" autocomplete="off" placeholder="Give your pet a name">
+            <button class="button ghost" type="submit">Save name</button>
+          </form>
+          <div class="pet-stage">
+            <canvas id="pet-scene" class="pet-scene-canvas" width="160" height="120" tabindex="0" role="button" aria-label="Greet your pet"></canvas>
+            <p id="pet-speech" class="pet-speech" role="status" aria-live="polite">Hi! I'm Pip. Tap me to chat!</p>
+          </div>
+          <div class="pet-care-row">
+            <div class="pet-happiness">
+              <div class="pet-happiness-label"><strong>Happiness</strong><span id="pet-happiness-value">70%</span></div>
+              <progress id="pet-happiness" max="100" value="70" aria-label="Pet happiness"></progress>
+            </div>
+            <div class="pet-care-actions">
+              <button id="feed-pet" class="button primary" type="button">Feed pet · 🍖</button>
+              <button id="water-pet" class="button ghost" type="button">Give water · 💧</button>
+            </div>
+          </div>
+          <section class="pet-shop" aria-labelledby="pet-shop-title">
+            <div class="pet-shop-heading">
+              <div><span class="eyebrow">A LITTLE TREAT</span><h2 id="pet-shop-title">Fox closet</h2><p class="muted small">Keep happiness at 60% or higher to find 1–3 coins every 15 minutes.</p></div>
+              <span class="pet-shop-wallet"><span aria-hidden="true">🪙</span><strong id="pet-shop-coin-count">0</strong><span>coins</span></span>
+            </div>
+            <div class="pet-shop-filters" role="group" aria-label="Filter pet shop items">
+              <button type="button" class="pet-shop-filter is-active" data-pet-shop-filter="all" aria-pressed="true">All</button>
+              <button type="button" class="pet-shop-filter" data-pet-shop-filter="outfit" aria-pressed="false">Outfits</button>
+              <button type="button" class="pet-shop-filter" data-pet-shop-filter="hat" aria-pressed="false">Hats</button>
+              <button type="button" class="pet-shop-filter" data-pet-shop-filter="background" aria-pressed="false">Backgrounds</button>
+            </div>
+            <div id="pet-shop-grid" class="pet-shop-grid" aria-live="polite"></div>
+          </section>
         </article>
       </section>
 
@@ -470,6 +563,12 @@
         </div>
       </section>
     </main>
+    <div id="pet-floating-widget" class="pet-floating-widget">
+      <p id="pet-floating-speech" class="pet-floating-speech" role="status" aria-live="polite" hidden></p>
+      <button id="pet-floating-button" class="pet-floating-button" type="button" aria-label="Say hello to your pet">
+        <canvas id="pet-floating-scene" width="160" height="120" aria-hidden="true"></canvas>
+      </button>
+    </div>
   </div>
 
   <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>

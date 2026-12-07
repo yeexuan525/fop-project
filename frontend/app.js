@@ -312,6 +312,7 @@ function toast(message, kind = "ok", options = {}) {
 
 const pageSubtitles = {
   dashboard: "",
+  pet: "Care for your study companion",
   schedule: "Plan study time and track exams",
   materials: "Turn material into practice",
   practice: "Test what you know",
@@ -321,7 +322,7 @@ const pageSubtitles = {
   tutor: "Ask anything about your coursework"
 };
 const pageTitles = {
-  dashboard: "Overview", schedule: "Calendar", materials: "Learning materials", practice: "Practice quiz",
+  dashboard: "Overview", pet: "My Pet", schedule: "Calendar", materials: "Learning materials", practice: "Practice quiz",
   history: "Quiz history", mistakes: "Mistake notebook", favorites: "Favorites", tutor: "AI tutor", profile: "Your profile"
 };
 
@@ -748,12 +749,18 @@ async function enterWorkspace(account) {
   renderDailyStudyTime();
   ensureDailyCheckIn();
   renderDailyTasks();
+  renderWeeklyTasks();
+  renderPet();
   renderWeeklyXpChart();
   if (!dailyStudyRefreshInterval) dailyStudyRefreshInterval = window.setInterval(() => {
     renderDailyStudyTime();
     if (user) {
+      recordStudyDay();
       ensureDailyCheckIn();
       renderDailyTasks();
+      renderWeeklyTasks();
+      advancePetCoinProgress(30);
+      renderPet();
       renderWeeklyXpChart();
     }
   }, 30000);
@@ -791,13 +798,36 @@ function setAvatar(dataUrl, name = user?.name || "", preset = "") {
 function dailyStudyTimeKey() {
   return "scoreup-study-seconds:" + user.id + ":" + localDateKey(new Date());
 }
+function lifetimeOnlineTimeKey() {
+  return user ? "scoreup-online-seconds-total:" + user.id : "";
+}
+function lifetimeOnlineSeconds() {
+  if (!user) return 0;
+  try {
+    const key = lifetimeOnlineTimeKey();
+    const saved = localStorage.getItem(key);
+    if (saved !== null) return Math.max(0, Number(saved) || 0);
+    const prefix = "scoreup-study-seconds:" + user.id + ":";
+    let total = 0;
+    for (let index = 0; index < localStorage.length; index++) {
+      const storedKey = localStorage.key(index);
+      if (storedKey?.startsWith(prefix)) total += Math.max(0, Number(localStorage.getItem(storedKey)) || 0);
+    }
+    localStorage.setItem(key, String(total));
+    return total;
+  } catch { return 0; }
+}
+function formatOnlineDuration(seconds) {
+  const minutes = Math.max(0, Math.floor((Number(seconds) || 0) / 60));
+  const hours = Math.floor(minutes / 60);
+  return hours ? hours + "h" + (minutes % 60 ? " " + minutes % 60 + "m" : "") : minutes + "m";
+}
 function renderDailyStudyTime() {
   if (!user || !byId("metric-study-time")) return;
   let seconds = 0;
   try { seconds = Number(localStorage.getItem(dailyStudyTimeKey())) || 0; } catch { /* show this visit's saved total */ }
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  byId("metric-study-time").textContent = hours ? hours + "h " + (minutes % 60) + "m" : minutes + "m";
+  byId("metric-study-time").textContent = formatOnlineDuration(seconds);
+  renderOnlineTime();
 }
 function saveStudyTimeSegment() {
   if (!user || !studySegmentStarted) return;
@@ -806,9 +836,11 @@ function saveStudyTimeSegment() {
   if (!seconds) return;
   studySegmentStarted += seconds * 1000;
   try {
+    const lifetime = lifetimeOnlineSeconds() + seconds;
     const key = dailyStudyTimeKey();
     const total = (Number(localStorage.getItem(key)) || 0) + seconds;
     localStorage.setItem(key, String(total));
+    localStorage.setItem(lifetimeOnlineTimeKey(), String(lifetime));
   } catch { /* the visible metric still refreshes */ }
   renderDailyStudyTime();
 }
@@ -2495,13 +2527,29 @@ function currentWeekDates() {
   });
 }
 
+const DAILY_WATER_CHECKPOINTS = [15, 30, 60].map(minutes => minutes * 60);
+const DAILY_WATER_REWARDS = [
+  { id: "water-15", onlineSeconds: DAILY_WATER_CHECKPOINTS[0], water: 1 },
+  { id: "water-30", onlineSeconds: DAILY_WATER_CHECKPOINTS[1], water: 1 },
+  { id: "water-60", onlineSeconds: DAILY_WATER_CHECKPOINTS[2], water: 1 }
+];
 const DAILY_TASKS = [
-  { id: "check-in", title: "Daily check-in", xp: 5 },
-  { id: "one-quiz", title: "Complete 1 quiz", xp: 5 },
-  { id: "three-quizzes", title: "Complete 3 quizzes", xp: 10 },
-  { id: "topic-quiz", title: "Generate 1 Instant Topic Quiz with AI", xp: 5 },
-  { id: "perfect-score", title: "Get a perfect score", xp: 10 },
-  { id: "favorite-practice", title: "Practice favorite questions", xp: 5 }
+  { id: "check-in", title: "Daily check-in", xp: 5, food: 1 },
+  { id: "one-quiz", title: "Complete 1 quiz", xp: 5, food: 1 },
+  { id: "three-quizzes", title: "Complete 3 quizzes", xp: 10, food: 1 },
+  { id: "topic-quiz", title: "Generate 1 Instant Topic Quiz with AI", xp: 5, food: 1 },
+  { id: "perfect-score", title: "Get a perfect score", xp: 10, food: 1 },
+  { id: "favorite-practice", title: "Practice favorite questions", xp: 5, food: 1 }
+];
+const WEEKLY_TASKS = [
+  { id: "five-quizzes", title: "Complete 5 quizzes", target: 5, unit: "quizzes", xp: 25, food: 3 },
+  { id: "three-study-days", title: "Study on 3 different days", target: 3, unit: "days", xp: 20, food: 2 },
+  { id: "weekly-xp", title: "Earn 100 XP this week", target: 100, unit: "XP", xp: 20, food: 2 },
+  { id: "ten-quizzes", title: "Complete 10 quizzes", target: 10, unit: "quizzes", xp: 40, food: 4 },
+  { id: "three-perfect", title: "Get 3 perfect scores", target: 3, unit: "quizzes", xp: 30, food: 3 },
+  { id: "favorite-three", title: "Practice Favorites 3 times", target: 3, unit: "sessions", xp: 25, food: 3 },
+  { id: "topic-three", title: "Generate 3 Instant Topic Quizzes", target: 3, unit: "quizzes", xp: 25, food: 3 },
+  { id: "three-hours", title: "Spend 3 hours online", target: 3 * 60 * 60, unit: "time", xp: 30, food: 3 }
 ];
 
 function dailyTasksKey() {
@@ -2551,6 +2599,7 @@ function addXp(amount, refreshRewards = true) {
     localStorage.setItem(xpByDayKey(), JSON.stringify(days));
   } catch { /* XP remains visible for this visit if storage is unavailable */ }
   renderWeeklyXpChart();
+  renderWeeklyTasks();
   if (refreshRewards) refreshAchievementDisplay();
 }
 
@@ -2590,6 +2639,13 @@ function dailyTaskProgressText(id, state) {
   return "";
 }
 
+function taskRewardSummary(task) {
+  const rewards = [task.xp + " XP"];
+  if (task.food) rewards.push(task.food + " pet food");
+  if (task.water) rewards.push(task.water + " water");
+  return rewards.join(" · ");
+}
+
 function claimDailyTask(id) {
   const task = DAILY_TASKS.find(item => item.id === id);
   if (!task) return;
@@ -2597,9 +2653,12 @@ function claimDailyTask(id) {
   if (!dailyTaskReady(id, state) || state.claimed.includes(id)) return;
   state.claimed.push(id);
   saveDailyTasks(state);
+  grantPetSupplies(task.food, task.water);
   addXp(task.xp);
-  toast("+" + task.xp + " XP claimed.");
+  toast("+" + task.xp + " XP · +" + (task.food || 0) + " pet food" + (task.water ? " · +" + task.water + " water" : ""));
   renderDailyTasks();
+  renderPet();
+  renderOnlineTime();
 }
 
 function renderDailyTasks() {
@@ -2623,14 +2682,28 @@ function renderDailyTasks() {
     const ready = dailyTaskReady(task.id, state);
     const row = element("div", "", "daily-task-row" + (ready ? " is-ready" : ""));
     const info = element("div", "", "daily-task-info");
-    info.append(element("strong", task.title), element("span", dailyTaskProgressText(task.id, state), "muted small"));
-    const claim = element("button", "Claim " + task.xp + " XP", "daily-task-claim");
+    info.append(element("strong", task.title), element("span", dailyTaskProgressText(task.id, state), "muted small"),
+      element("span", taskRewardSummary(task), "task-reward-note"));
+    const claim = element("button", "Claim", "daily-task-claim");
     claim.type = "button";
     claim.disabled = !ready;
     claim.addEventListener("click", () => claimDailyTask(task.id));
     row.append(info, claim);
     host.append(row);
   }
+}
+
+function claimDailyWaterReward(id) {
+  const reward = DAILY_WATER_REWARDS.find(item => item.id === id);
+  if (!reward || dailyOnlineSeconds() < reward.onlineSeconds) return;
+  const state = readDailyTasks();
+  if (state.claimed.includes(id)) return;
+  state.claimed.push(id);
+  saveDailyTasks(state);
+  grantPetSupplies(0, reward.water);
+  toast("+" + reward.water + " water collected 💧");
+  renderPet();
+  renderOnlineTime();
 }
 
 function ensureDailyCheckIn() {
@@ -2648,16 +2721,668 @@ function recordCompletedQuiz(result, practicedFavorites) {
   state.perfectScore = state.perfectScore || (Number(result.total) > 0 && Number(result.score) === Number(result.total));
   state.favoritePractice = state.favoritePractice || Boolean(practicedFavorites);
   saveDailyTasks(state);
+  const weekly = readWeeklyTasks();
+  weekly.completedQuizzes++;
+  if (Number(result.total) > 0 && Number(result.score) === Number(result.total)) weekly.perfectQuizzes++;
+  if (practicedFavorites) weekly.favoriteSessions++;
+  saveWeeklyTasks(weekly);
   addXp(10);
   renderDailyTasks();
+  renderWeeklyTasks();
 }
 
 function markTopicQuizGenerated() {
   const state = readDailyTasks();
   state.generatedTopicQuiz = true;
   saveDailyTasks(state);
+  const weekly = readWeeklyTasks();
+  weekly.generatedTopicQuizzes++;
+  saveWeeklyTasks(weekly);
   renderDailyTasks();
+  renderWeeklyTasks();
 }
+
+function dailyOnlineSeconds() {
+  if (!user) return 0;
+  try { return Math.max(0, Number(localStorage.getItem(dailyStudyTimeKey())) || 0); } catch { return 0; }
+}
+
+function weeklyTasksKey() {
+  return user ? "scoreup-weekly-tasks:" + user.id + ":" + currentWeekDates()[0] : "";
+}
+
+function readWeeklyTasks() {
+  const fresh = { completedQuizzes: 0, perfectQuizzes: 0, favoriteSessions: 0, generatedTopicQuizzes: 0, claimed: [] };
+  if (!user) return fresh;
+  try {
+    const saved = JSON.parse(localStorage.getItem(weeklyTasksKey()) || "null");
+    if (!saved || typeof saved !== "object") return fresh;
+    return { ...fresh, ...saved, claimed: Array.isArray(saved.claimed) ? saved.claimed : [] };
+  } catch { return fresh; }
+}
+
+function saveWeeklyTasks(state) {
+  if (!user) return;
+  try { localStorage.setItem(weeklyTasksKey(), JSON.stringify(state)); } catch { /* weekly goals remain available for this visit */ }
+}
+
+function weeklyTaskProgress(task, state) {
+  if (task.id === "five-quizzes") return state.completedQuizzes;
+  if (task.id === "three-study-days") {
+    const week = new Set(currentWeekDates());
+    return localProfileList("study-tutor-study-days:" + user.id).filter(date => week.has(date)).length;
+  }
+  if (task.id === "weekly-xp") {
+    const earned = readXpByDay();
+    return currentWeekDates().reduce((sum, date) => sum + Math.max(0, Number(earned[date]) || 0), 0);
+  }
+  if (task.id === "ten-quizzes") return state.completedQuizzes;
+  if (task.id === "three-perfect") return state.perfectQuizzes;
+  if (task.id === "favorite-three") return state.favoriteSessions;
+  if (task.id === "topic-three") return state.generatedTopicQuizzes;
+  if (task.id === "three-hours") {
+    return currentWeekDates().reduce((sum, date) => {
+      try { return sum + Math.max(0, Number(localStorage.getItem("scoreup-study-seconds:" + user.id + ":" + date)) || 0); }
+      catch { return sum; }
+    }, 0);
+  }
+  return 0;
+}
+
+function claimWeeklyTask(id) {
+  const task = WEEKLY_TASKS.find(item => item.id === id);
+  if (!task) return;
+  const state = readWeeklyTasks();
+  if (state.claimed.includes(id) || weeklyTaskProgress(task, state) < task.target) return;
+  state.claimed.push(id);
+  saveWeeklyTasks(state);
+  grantPetSupplies(task.food, 0);
+  addXp(task.xp);
+  toast("+" + task.xp + " XP · +" + task.food + " pet food");
+  renderWeeklyTasks();
+  renderPet();
+}
+
+function renderWeeklyTasks() {
+  if (!user || !byId("weekly-task-list")) return;
+  const state = readWeeklyTasks();
+  const claimed = new Set(state.claimed);
+  const completed = WEEKLY_TASKS.filter(task => claimed.has(task.id)).length;
+  const done = completed === WEEKLY_TASKS.length;
+  const progress = byId("weekly-task-progress");
+  progress.max = WEEKLY_TASKS.length;
+  progress.value = completed;
+  progress.hidden = done;
+  byId("weekly-task-count").hidden = done;
+  byId("weekly-task-list").hidden = done;
+  byId("weekly-task-complete").hidden = !done;
+  byId("weekly-task-count").textContent = completed + " / " + WEEKLY_TASKS.length + " claimed";
+  byId("weekly-task-period").textContent = "Resets Monday";
+  const host = byId("weekly-task-list");
+  host.replaceChildren();
+  if (done) return;
+  for (const task of WEEKLY_TASKS) {
+    if (claimed.has(task.id)) continue;
+    const value = weeklyTaskProgress(task, state);
+    const ready = value >= task.target;
+    const row = element("div", "", "daily-task-row" + (ready ? " is-ready" : ""));
+    const info = element("div", "", "daily-task-info");
+    const progressText = task.unit === "XP" ? Math.min(value, task.target) + " / " + task.target + " XP"
+      : task.unit === "time" ? formatOnlineDuration(Math.min(value, task.target)) + " / " + formatOnlineDuration(task.target)
+        : Math.min(value, task.target) + " / " + task.target + " " + task.unit;
+    info.append(element("strong", task.title), element("span", progressText, "muted small"),
+      element("span", taskRewardSummary(task), "task-reward-note"));
+    const claim = element("button", "Claim", "daily-task-claim");
+    claim.type = "button";
+    claim.disabled = !ready;
+    claim.addEventListener("click", () => claimWeeklyTask(task.id));
+    row.append(info, claim);
+    host.append(row);
+  }
+}
+
+let onlineWaterRenderKey = "";
+function renderOnlineTime() {
+  if (!user || !byId("pet-daily-online-time")) return;
+  const daily = dailyOnlineSeconds();
+  const lifetime = lifetimeOnlineSeconds();
+  const milestoneIndex = updateLifetimeOnlineRewards(lifetime);
+  const previous = onlineMilestoneSeconds(milestoneIndex);
+  const next = onlineMilestoneSeconds(milestoneIndex + 1);
+  byId("pet-daily-online-time").textContent = formatOnlineDuration(daily);
+  byId("pet-total-online-time").textContent = formatOnlineDuration(lifetime);
+  byId("online-milestone-next").textContent = "Next at " + formatOnlineDuration(next);
+  byId("online-milestone-progress").max = Math.max(1, next - previous);
+  byId("online-milestone-progress").value = Math.max(0, Math.min(next - previous, lifetime - previous));
+  byId("online-milestone-progress-copy").textContent = formatOnlineDuration(Math.max(0, lifetime - previous))
+    + " / " + formatOnlineDuration(next - previous) + " toward the next checkpoint";
+
+  const waterHost = byId("online-water-checkpoints");
+  if (!waterHost) return;
+  const claimed = new Set(readDailyTasks().claimed);
+  const waterRenderKey = localDateKey(new Date()) + "|" + Math.floor(daily / 60) + "|"
+    + DAILY_WATER_REWARDS.map(reward => claimed.has(reward.id) ? "1" : "0").join("");
+  if (waterRenderKey === onlineWaterRenderKey) return;
+  onlineWaterRenderKey = waterRenderKey;
+  waterHost.replaceChildren();
+  for (const reward of DAILY_WATER_REWARDS) {
+    const row = element("div", "", "online-water-checkpoint");
+    const detail = element("div", "", "online-water-checkpoint-detail");
+    const ready = daily >= reward.onlineSeconds;
+    const isClaimed = claimed.has(reward.id);
+    detail.append(element("strong", formatOnlineDuration(reward.onlineSeconds)),
+      element("span", isClaimed ? "Collected" : ready ? "+" + reward.water + " water ready" : formatOnlineDuration(daily) + " / " + formatOnlineDuration(reward.onlineSeconds), "muted small"));
+    if (ready && !isClaimed) {
+      const claim = element("button", "Collect 💧", "online-water-collect");
+      claim.type = "button";
+      claim.addEventListener("click", () => claimDailyWaterReward(reward.id));
+      row.append(detail, claim);
+    } else {
+      const badge = element("span", isClaimed ? "✓" : "🔒", "online-water-checkpoint-badge");
+      badge.setAttribute("aria-label", isClaimed ? "Water collected" : "Water reward locked");
+      row.append(detail, badge);
+    }
+    waterHost.append(row);
+  }
+}
+
+function onlineMilestoneSeconds(index) {
+  if (index <= 0) return 0;
+  if (index === 1) return 30 * 60;
+  if (index === 2) return 60 * 60;
+  return (index - 1) * 60 * 60;
+}
+
+function onlineMilestoneIndexAt(seconds) {
+  let index = 0;
+  while (seconds >= onlineMilestoneSeconds(index + 1)) index++;
+  return index;
+}
+
+function onlineMilestoneStorageKey() {
+  return user ? "scoreup-online-reward-checkpoint:" + user.id : "";
+}
+
+function updateLifetimeOnlineRewards(seconds) {
+  if (!user) return 0;
+  const reached = onlineMilestoneIndexAt(seconds);
+  try {
+    const stored = localStorage.getItem(onlineMilestoneStorageKey());
+    if (stored === null) {
+      localStorage.setItem(onlineMilestoneStorageKey(), String(reached));
+      return reached;
+    }
+    let index = Math.max(0, Math.floor(Number(stored) || 0));
+    while (seconds >= onlineMilestoneSeconds(index + 1)) {
+      index++;
+      localStorage.setItem(onlineMilestoneStorageKey(), String(index));
+      grantPetSupplies(0, 2);
+      addXp(5);
+      toast("Online checkpoint! +5 XP · +2 water 💧");
+    }
+    if (index > Math.max(0, Math.floor(Number(stored) || 0))) renderPet();
+    return index;
+  } catch { return reached; }
+}
+
+function petStorageKey() { return user ? "scoreup-pet:" + user.id : ""; }
+
+const PET_COSMETICS = [
+  { id: "outfit-cozy", name: "Cozy sweater", category: "outfit", cost: 0, icon: "🧶", color: "#f4a261", accent: "#fff0d2" },
+  { id: "outfit-berry", name: "Berry hoodie", category: "outfit", cost: 18, icon: "🍓", color: "#e96b89", accent: "#ffe4ec" },
+  { id: "outfit-mint", name: "Mint cardigan", category: "outfit", cost: 20, icon: "🌿", color: "#68c9a5", accent: "#d9fff0" },
+  { id: "outfit-lavender", name: "Lavender jumper", category: "outfit", cost: 22, icon: "💜", color: "#9b8be8", accent: "#eeeaff" },
+  { id: "outfit-cloud", name: "Cloud pajamas", category: "outfit", cost: 24, icon: "☁️", color: "#8cc9ec", accent: "#fff" },
+  { id: "outfit-starlight", name: "Starlight cape", category: "outfit", cost: 28, icon: "✨", color: "#5367a8", accent: "#ffe58a" },
+  { id: "outfit-sailor", name: "Sailor collar", category: "outfit", cost: 30, icon: "⚓", color: "#447fc3", accent: "#fff" },
+  { id: "hat-none", name: "Just my ears", category: "hat", cost: 0, icon: "🐾", style: "none" },
+  { id: "hat-berry", name: "Berry beret", category: "hat", cost: 18, icon: "🍓", color: "#df5573", accent: "#ffd0da", style: "beret" },
+  { id: "hat-daisy", name: "Daisy clip", category: "hat", cost: 20, icon: "🌼", color: "#ffd35d", accent: "#fff8df", style: "daisy" },
+  { id: "hat-crown", name: "Tiny crown", category: "hat", cost: 25, icon: "👑", color: "#ffd24a", accent: "#fff3b2", style: "crown" },
+  { id: "hat-wizard", name: "Moon wizard", category: "hat", cost: 30, icon: "🌙", color: "#6059a8", accent: "#f9dc79", style: "wizard" },
+  { id: "hat-bow", name: "Peach bow", category: "hat", cost: 18, icon: "🎀", color: "#ff9db6", accent: "#ffe3eb", style: "bow" },
+  { id: "hat-strawberry", name: "Strawberry cap", category: "hat", cost: 28, icon: "🍓", color: "#ed5c45", accent: "#78be65", style: "strawberry" },
+  { id: "background-meadow", name: "Sunny meadow", category: "background", cost: 0, icon: "🌼", palette: { sky: ["#8fdcff", "#b7edff", "#d6f6ff"], sun: "#ffe082", hill: "#9bd98b", grass: "#6fc96f", deepGrass: "#5ebc63", tree: "#58b86a", trunk: "#81533b", flower: "#fff2a8" } },
+  { id: "background-sunset", name: "Peach sunset", category: "background", cost: 22, icon: "🌇", palette: { sky: ["#ffad91", "#ffd0a5", "#ffe8bd"], sun: "#ff765a", hill: "#d99077", grass: "#7bbd75", deepGrass: "#639e68", tree: "#4d9561", trunk: "#795044", flower: "#ffe68a" } },
+  { id: "background-cherry", name: "Cherry blossom", category: "background", cost: 26, icon: "🌸", palette: { sky: ["#a8dfff", "#d5f0ff", "#f8e7f2"], sun: "#fff0a3", hill: "#c4c2dc", grass: "#88cc8b", deepGrass: "#67ac7b", tree: "#ee9fbd", trunk: "#805b58", flower: "#ffdfec" } },
+  { id: "background-snow", name: "Snowy morning", category: "background", cost: 28, icon: "❄️", palette: { sky: ["#8fc9ee", "#c2e6f7", "#eaf7ff"], sun: "#fff1bd", hill: "#c5dced", grass: "#e7f4fa", deepGrass: "#d0e8f3", tree: "#7bb7ae", trunk: "#7f6657", flower: "#fff" }, snow: true },
+  { id: "background-night", name: "Moonlit garden", category: "background", cost: 32, icon: "🌙", palette: { sky: ["#182449", "#2e416b", "#53658a"], sun: "#fff0a8", hill: "#56658b", grass: "#526f6c", deepGrass: "#3d5c5d", tree: "#416d68", trunk: "#594d62", flower: "#f5d3a3" }, stars: true },
+  { id: "background-starlight", name: "Starry dream", category: "background", cost: 36, icon: "🌟", palette: { sky: ["#29204e", "#504375", "#8878a6"], sun: "#ffe6a3", hill: "#87759f", grass: "#718c83", deepGrass: "#58766f", tree: "#6d8278", trunk: "#634f63", flower: "#ffe7a5" }, stars: true }
+];
+const DEFAULT_PET_COSMETICS = ["outfit-cozy", "hat-none", "background-meadow"];
+let petShopFilter = "all";
+let petShopRenderKey = "";
+let petVisualState = null;
+
+function readPetState() {
+  const fresh = {
+    name: "Pip", food: 0, water: 0, happiness: 70, coins: 0, coinProgressSeconds: 0,
+    ownedCosmetics: DEFAULT_PET_COSMETICS.slice(), outfit: "outfit-cozy", hat: "hat-none", background: "background-meadow"
+  };
+  if (!user) return fresh;
+  try {
+    const saved = JSON.parse(localStorage.getItem(petStorageKey()) || "null");
+    if (!saved || typeof saved !== "object") return fresh;
+    const knownIds = new Set(PET_COSMETICS.map(item => item.id));
+    const owned = new Set(Array.isArray(saved.ownedCosmetics) ? saved.ownedCosmetics.filter(id => knownIds.has(id)) : []);
+    DEFAULT_PET_COSMETICS.forEach(id => owned.add(id));
+    const equipped = category => {
+      const candidate = PET_COSMETICS.find(item => item.id === saved[category] && item.category === category && owned.has(item.id));
+      return candidate ? candidate.id : fresh[category];
+    };
+    return {
+      name: String(saved.name || fresh.name).trim().slice(0, 24) || fresh.name,
+      food: Math.max(0, Math.floor(Number(saved.food) || 0)),
+      water: Math.max(0, Math.floor(Number(saved.water) || 0)),
+      happiness: Math.max(0, Math.min(100, Math.floor(Number(saved.happiness ?? fresh.happiness)))),
+      coins: Math.max(0, Math.floor(Number(saved.coins) || 0)),
+      coinProgressSeconds: Math.max(0, Math.min(899, Math.floor(Number(saved.coinProgressSeconds) || 0))),
+      ownedCosmetics: [...owned], outfit: equipped("outfit"), hat: equipped("hat"), background: equipped("background")
+    };
+  } catch { return fresh; }
+}
+
+function savePetState(state) {
+  if (!user) return;
+  try { localStorage.setItem(petStorageKey(), JSON.stringify(state)); } catch { /* pet care remains available for this visit */ }
+}
+
+function grantPetSupplies(food = 0, water = 0) {
+  const pet = readPetState();
+  pet.food += Math.max(0, Math.floor(Number(food) || 0));
+  pet.water += Math.max(0, Math.floor(Number(water) || 0));
+  savePetState(pet);
+}
+
+function renderPet() {
+  if (!user || !byId("pet-food-count")) return;
+  const pet = readPetState();
+  petVisualState = pet;
+  byId("pet-name-display").textContent = pet.name;
+  const nameInput = byId("pet-name-input");
+  if (document.activeElement !== nameInput) nameInput.value = pet.name;
+  byId("pet-food-count").textContent = pet.food;
+  byId("pet-water-count").textContent = pet.water;
+  byId("pet-shop-coin-count").textContent = pet.coins;
+  byId("pet-happiness").value = pet.happiness;
+  byId("pet-happiness-value").textContent = pet.happiness + "%";
+  byId("feed-pet").disabled = pet.food < 1;
+  byId("water-pet").disabled = pet.water < 1;
+  byId("pet-scene").setAttribute("aria-label", "Greet " + pet.name + ". Use Enter or Space to chat.");
+  byId("pet-floating-button").setAttribute("aria-label", "Say hello to " + pet.name);
+  renderPetShop(pet);
+}
+
+function petCosmeticEquipped(pet, item) { return pet[item.category] === item.id; }
+function renderPetShop(pet) {
+  const host = byId("pet-shop-grid");
+  if (!host) return;
+  const renderKey = [petShopFilter, pet.coins, pet.ownedCosmetics.join(","), pet.outfit, pet.hat, pet.background].join("|");
+  if (renderKey === petShopRenderKey) return;
+  petShopRenderKey = renderKey;
+  host.replaceChildren();
+  const visibleItems = PET_COSMETICS.filter(item => petShopFilter === "all" || item.category === petShopFilter);
+  for (const item of visibleItems) {
+    const owned = pet.ownedCosmetics.includes(item.id);
+    const equipped = petCosmeticEquipped(pet, item);
+    const card = element("article", "", "pet-shop-item" + (equipped ? " is-equipped" : ""));
+    const preview = element("span", item.icon, "pet-shop-preview pet-shop-preview-" + item.category);
+    if (item.color) preview.style.setProperty("--item-color", item.color);
+    if (item.palette) preview.style.setProperty("--item-color", item.palette.sky[1]);
+    const copy = element("div", "", "pet-shop-item-copy");
+    copy.append(element("strong", item.name), element("span", item.category === "background" ? "New scenery" : item.category === "hat" ? "A tiny hat" : "A cute outfit", "muted small"));
+    const button = element("button", equipped ? "Wearing" : owned ? (item.category === "background" ? "Use background" : "Wear") : "Buy · " + item.cost + " 🪙", "pet-shop-action");
+    button.type = "button";
+    button.dataset.petCosmetic = item.id;
+    button.disabled = equipped || (!owned && pet.coins < item.cost);
+    card.append(preview, copy, button);
+    host.append(card);
+  }
+}
+
+for (const button of document.querySelectorAll("[data-pet-shop-filter]")) {
+  button.addEventListener("click", () => {
+    petShopFilter = button.dataset.petShopFilter;
+    document.querySelectorAll("[data-pet-shop-filter]").forEach(filter => {
+      const active = filter === button;
+      filter.classList.toggle("is-active", active);
+      filter.setAttribute("aria-pressed", String(active));
+    });
+    renderPet();
+  });
+}
+byId("pet-shop-grid").addEventListener("click", event => {
+  const button = event.target.closest("[data-pet-cosmetic]");
+  if (!button) return;
+  const item = PET_COSMETICS.find(cosmetic => cosmetic.id === button.dataset.petCosmetic);
+  if (!item) return;
+  const pet = readPetState();
+  const owned = pet.ownedCosmetics.includes(item.id);
+  if (!owned) {
+    if (pet.coins < item.cost) { toast("Keep your fox happy to collect more coins.", "error"); return; }
+    pet.coins -= item.cost;
+    pet.ownedCosmetics.push(item.id);
+  }
+  pet[item.category] = item.id;
+  savePetState(pet);
+  renderPet();
+  petReact(owned ? "This look is so cute! ✨" : "A new look! I love it! 💛");
+});
+
+const petSceneCanvas = byId("pet-scene");
+const petFloatingCanvas = byId("pet-floating-scene");
+let petHovered = false;
+let petJumpUntil = 0;
+let petHappyUntil = 0;
+let petFloatingSpeechTimer = 0;
+
+function petReact(message, surface = "page") {
+  const bubble = byId(surface === "floating" ? "pet-floating-speech" : "pet-speech");
+  bubble.textContent = message;
+  petJumpUntil = performance.now() + 850;
+  petHappyUntil = performance.now() + 1800;
+  if (surface === "floating") {
+    bubble.hidden = false;
+    window.clearTimeout(petFloatingSpeechTimer);
+    petFloatingSpeechTimer = window.setTimeout(() => { bubble.hidden = true; }, 3300);
+  }
+}
+
+function advancePetCoinProgress(seconds) {
+  if (!user || document.hidden) return;
+  const pet = readPetState();
+  if (pet.happiness < 60) return;
+  pet.coinProgressSeconds += Math.max(0, Math.floor(seconds));
+  let coinsFound = 0;
+  while (pet.coinProgressSeconds >= 15 * 60) {
+    pet.coinProgressSeconds -= 15 * 60;
+    const drop = 1 + Math.floor(Math.random() * 3);
+    pet.coins += drop;
+    coinsFound += drop;
+  }
+  savePetState(pet);
+  if (coinsFound) {
+    toast("Your happy fox found " + coinsFound + " coins! 🪙");
+    petHappyUntil = performance.now() + 2500;
+  }
+}
+
+function petTalk(surface) {
+  const pet = readPetState();
+  const lines = [
+    "Hi! I'm " + pet.name + "! 🐾",
+    "You've got this! One question at a time ✨",
+    "Ready for a little study break?",
+    "I'm cheering you on, " + (user?.name || "friend") + "!",
+    "Let's learn something new together!"
+  ];
+  const previous = byId(surface === "floating" ? "pet-floating-speech" : "pet-speech").textContent;
+  const choices = lines.filter(line => line !== previous);
+  petReact(choices[Math.floor(Math.random() * choices.length)], surface);
+}
+
+function pixelRect(context, x, y, width, height, color) {
+  context.fillStyle = color;
+  context.fillRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
+}
+
+function drawPixelCloud(context, x, y, shade = "#f4fdff") {
+  pixelRect(context, x + 4, y, 12, 4, shade);
+  pixelRect(context, x, y + 4, 24, 6, shade);
+  pixelRect(context, x + 4, y + 10, 16, 3, shade);
+  pixelRect(context, x + 2, y + 8, 20, 3, "#d6f4ff");
+}
+
+function drawPixelLandscape(context, time, backgroundId) {
+  const scenery = PET_COSMETICS.find(item => item.id === backgroundId && item.palette)
+    || PET_COSMETICS.find(item => item.id === "background-meadow");
+  const palette = scenery.palette;
+  pixelRect(context, 0, 0, 160, 120, palette.sky[1]);
+  pixelRect(context, 0, 0, 160, 28, palette.sky[0]);
+  pixelRect(context, 0, 28, 160, 28, palette.sky[1]);
+  pixelRect(context, 0, 56, 160, 28, palette.sky[2]);
+  if (scenery.stars) {
+    pixelRect(context, 126, 13, 12, 12, palette.sun);
+    pixelRect(context, 131, 10, 11, 12, palette.sky[0]);
+    for (const [x, y] of [[17, 13], [42, 33], [90, 13], [110, 44], [149, 35]]) pixelRect(context, x, y, 2, 2, "#fff4c2");
+  } else {
+    pixelRect(context, 126, 14, 13, 13, palette.sun);
+    pixelRect(context, 122, 18, 21, 5, palette.sun);
+  }
+  const drift = Math.floor(time / 180) % 190;
+  if (!scenery.stars) {
+    const cloudShade = scenery.snow ? "#fff" : "#f4fdff";
+    drawPixelCloud(context, (18 + drift) % 190 - 25, 20, cloudShade);
+    drawPixelCloud(context, (104 + drift) % 205 - 30, 40, "#f8feff");
+  }
+
+  pixelRect(context, 0, 77, 20, 8, palette.hill);
+  pixelRect(context, 20, 71, 28, 14, palette.hill);
+  pixelRect(context, 48, 76, 22, 9, palette.hill);
+  pixelRect(context, 70, 68, 30, 17, palette.hill);
+  pixelRect(context, 100, 75, 20, 10, palette.hill);
+  pixelRect(context, 120, 69, 24, 16, palette.hill);
+  pixelRect(context, 144, 77, 16, 8, palette.hill);
+  pixelRect(context, 0, 85, 160, 35, palette.grass);
+  pixelRect(context, 0, 90, 160, 7, palette.hill);
+  pixelRect(context, 0, 108, 160, 12, palette.deepGrass);
+  pixelRect(context, 14, 73, 5, 15, palette.trunk);
+  pixelRect(context, 6, 62, 21, 15, palette.tree);
+  pixelRect(context, 10, 56, 14, 12, palette.tree);
+  pixelRect(context, 137, 73, 5, 15, palette.trunk);
+  pixelRect(context, 129, 62, 21, 15, palette.tree);
+  pixelRect(context, 133, 56, 14, 12, palette.tree);
+  for (const [x, y, color] of [[34, 100, "#fff2a8"], [47, 111, "#f5a8bd"], [115, 104, "#fff2a8"], [126, 112, "#f5a8bd"], [21, 108, "#ffffff"], [145, 98, "#ffffff"]]) {
+    pixelRect(context, x, y, 2, 5, "#398951");
+    pixelRect(context, x - 1, y - 2, 4, 3, scenery.snow ? "#fff" : palette.flower || color);
+  }
+  if (scenery.snow) for (const [x, y] of [[25, 93], [53, 104], [123, 91], [143, 108]]) pixelRect(context, x, y, 2, 2, "#fff");
+}
+
+function drawPixelFox(context, time, scale = 1) {
+  const jumping = time < petJumpUntil;
+  const jumpProgress = jumping ? 1 - (petJumpUntil - time) / 850 : 0;
+  const hoverHop = petHovered ? Math.abs(Math.sin(time / 270)) * 10 : 0;
+  const hop = petHovered ? -hoverHop : jumping ? -Math.sin(Math.max(0, jumpProgress) * Math.PI) * 9 : Math.sin(time / 450) * .8;
+  const sleeping = !petHovered && time % 18000 > 15100 && time % 18000 < 17600 && time > petHappyUntil;
+  const happy = time < petHappyUntil || (petVisualState?.happiness ?? 0) >= 60;
+  const blink = time % 5100 > 4950;
+  const appearance = petVisualState || { outfit: "outfit-cozy", hat: "hat-none" };
+  const outfit = PET_COSMETICS.find(item => item.id === appearance.outfit) || PET_COSMETICS[0];
+  context.save();
+  context.translate(80, 60);
+  context.scale(scale, scale);
+  context.translate(-80, -60);
+  context.translate(0, hop);
+  pixelRect(context, 60, 108, 42, 4, "#469e61");
+
+  // Striped tail, body and paws.
+  pixelRect(context, 91, 78, 12, 10, "#643b35");
+  pixelRect(context, 98, 73, 13, 11, "#f05a20");
+  pixelRect(context, 107, 72, 8, 8, "#fff0d2");
+  pixelRect(context, 68, 75, 29, 28, "#643b35");
+  pixelRect(context, 71, 76, 23, 24, "#f65a20");
+  pixelRect(context, 76, 81, 13, 17, "#fff0d2");
+  pixelRect(context, 65, 80, 7, 13, "#643b35");
+  pixelRect(context, 67, 81, 5, 10, "#f65a20");
+  pixelRect(context, 71, 83, 24, 15, outfit.color || "#f4a261");
+  pixelRect(context, 75, 84, 16, 3, outfit.accent || "#fff0d2");
+  pixelRect(context, 79, 89, 3, 3, "#fff0d2");
+  pixelRect(context, 85, 89, 3, 3, "#fff0d2");
+  if (outfit.id === "outfit-starlight") pixelRect(context, 80, 92, 4, 4, "#ffe58a");
+  if (outfit.id === "outfit-sailor") pixelRect(context, 77, 83, 12, 2, "#fff");
+  pixelRect(context, 72, 98, 8, 10, "#643b35");
+  pixelRect(context, 85, 98, 8, 10, "#643b35");
+  pixelRect(context, 73, 103, 6, 5, "#fff");
+  pixelRect(context, 86, 103, 6, 5, "#fff");
+  pixelRect(context, 66, 88, 5, 5, "#fff");
+
+  // Pointed ears and dark outline around the face.
+  pixelRect(context, 66, 45, 11, 19, "#643b35");
+  pixelRect(context, 85, 45, 11, 19, "#643b35");
+  pixelRect(context, 69, 48, 6, 12, "#f65a20");
+  pixelRect(context, 88, 48, 6, 12, "#f65a20");
+  pixelRect(context, 71, 49, 3, 7, "#fff0d2");
+  pixelRect(context, 89, 49, 3, 7, "#fff0d2");
+  pixelRect(context, 62, 56, 39, 25, "#643b35");
+  pixelRect(context, 66, 52, 31, 31, "#643b35");
+  pixelRect(context, 65, 57, 34, 21, "#f65a20");
+  pixelRect(context, 69, 54, 26, 27, "#f65a20");
+
+  // Cream cheeks and a little pixel smile.
+  pixelRect(context, 68, 69, 13, 8, "#fff0d2");
+  pixelRect(context, 83, 69, 13, 8, "#fff0d2");
+  pixelRect(context, 75, 68, 15, 10, "#fff0d2");
+  pixelRect(context, 61, 70, 5, 3, "#ff9bad");
+  pixelRect(context, 63, 74, 5, 3, "#ff9bad");
+  pixelRect(context, 99, 70, 5, 3, "#ff9bad");
+  pixelRect(context, 97, 74, 5, 3, "#ff9bad");
+  const closedLeft = sleeping || petHovered || blink;
+  const closedRight = sleeping || blink;
+  if (closedLeft) pixelRect(context, 71, 64, 6, 2, "#653a38");
+  else {
+    pixelRect(context, 72, 61, 5, 8, "#653a38");
+    pixelRect(context, 73, 62, 2, 2, "#ffffff");
+  }
+  if (closedRight) pixelRect(context, 87, 64, 6, 2, "#653a38");
+  else {
+    pixelRect(context, 88, 61, 5, 8, "#653a38");
+    pixelRect(context, 89, 62, 2, 2, "#ffffff");
+  }
+  pixelRect(context, 80, 69, 4, 3, "#643b35");
+  pixelRect(context, 81, 72, 2, 3, "#643b35");
+  pixelRect(context, 78, 74, 4, 2, "#643b35");
+  pixelRect(context, 82, 74, 4, 2, "#643b35");
+  if (sleeping) {
+    pixelRect(context, 102, 48, 8, 2, "#665a9a"); pixelRect(context, 108, 50, 2, 3, "#665a9a");
+    pixelRect(context, 104, 53, 2, 2, "#665a9a"); pixelRect(context, 102, 55, 8, 2, "#665a9a");
+  }
+  if (happy) {
+    pixelRect(context, 59, 54, 4, 4, "#ff8e9f"); pixelRect(context, 55, 58, 4, 4, "#ff8e9f");
+    pixelRect(context, 99, 53, 4, 4, "#ff8e9f"); pixelRect(context, 103, 57, 4, 4, "#ff8e9f");
+  }
+  const hat = PET_COSMETICS.find(item => item.id === appearance.hat);
+  if (hat && hat.style && hat.style !== "none") {
+    const color = hat.color || "#ff9db6";
+    const accent = hat.accent || "#fff0d2";
+    if (hat.style === "beret") {
+      pixelRect(context, 68, 46, 26, 5, "#643b35"); pixelRect(context, 71, 42, 22, 7, color); pixelRect(context, 75, 39, 15, 5, color); pixelRect(context, 73, 48, 17, 2, accent);
+    } else if (hat.style === "daisy") {
+      pixelRect(context, 94, 47, 4, 4, "#fff7da"); pixelRect(context, 98, 43, 4, 4, "#fff7da"); pixelRect(context, 102, 47, 4, 4, "#fff7da"); pixelRect(context, 98, 51, 4, 4, "#fff7da"); pixelRect(context, 98, 47, 4, 4, color);
+    } else if (hat.style === "crown") {
+      pixelRect(context, 70, 43, 24, 8, color); pixelRect(context, 72, 38, 4, 6, accent); pixelRect(context, 80, 35, 5, 9, accent); pixelRect(context, 89, 38, 4, 6, accent); pixelRect(context, 73, 47, 18, 2, "#e49b32");
+    } else if (hat.style === "wizard") {
+      pixelRect(context, 70, 47, 25, 4, "#403b78"); pixelRect(context, 75, 43, 17, 4, color); pixelRect(context, 78, 39, 12, 4, color); pixelRect(context, 82, 34, 5, 5, color); pixelRect(context, 85, 39, 3, 3, accent); pixelRect(context, 76, 46, 3, 3, accent);
+    } else if (hat.style === "bow") {
+      pixelRect(context, 95, 46, 7, 6, color); pixelRect(context, 103, 46, 7, 6, color); pixelRect(context, 100, 48, 5, 4, accent); pixelRect(context, 98, 53, 3, 4, color); pixelRect(context, 105, 53, 3, 4, color);
+    } else if (hat.style === "strawberry") {
+      pixelRect(context, 71, 42, 23, 8, color); pixelRect(context, 75, 39, 15, 5, color); pixelRect(context, 79, 36, 7, 4, color); pixelRect(context, 79, 35, 3, 4, accent); pixelRect(context, 85, 35, 3, 4, accent); pixelRect(context, 77, 43, 2, 2, "#fff4c2"); pixelRect(context, 87, 46, 2, 2, "#fff4c2");
+    }
+  }
+  context.restore();
+}
+
+function drawPetCanvas(canvas, timestamp, withLandscape) {
+  if (!canvas) return;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.imageSmoothingEnabled = false;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  if (withLandscape) drawPixelLandscape(context, timestamp, petVisualState?.background);
+  drawPixelFox(context, timestamp, withLandscape ? .64 : 1);
+}
+
+function animatePetScenes(timestamp) {
+  if (user && !document.hidden) {
+    drawPetCanvas(petSceneCanvas, timestamp, true);
+    drawPetCanvas(petFloatingCanvas, timestamp, false);
+  }
+  window.requestAnimationFrame(animatePetScenes);
+}
+window.requestAnimationFrame(animatePetScenes);
+
+function petPointerMove(event, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const x = (event.clientX - rect.left) / rect.width * 160;
+  const y = (event.clientY - rect.top) / rect.height * 120;
+  const scale = canvas === petSceneCanvas ? .64 : 1;
+  const overFox = x >= 80 - 25 * scale && x <= 80 + 39 * scale
+    && y >= 60 - 35 * scale && y <= 60 + 50 * scale;
+  if (overFox && !petHovered) petJumpUntil = performance.now() + 850;
+  petHovered = overFox;
+}
+function petPointerLeave() { petHovered = false; }
+function petCanvasKeydown(event) {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  petTalk("page");
+}
+
+for (const canvas of [petSceneCanvas, petFloatingCanvas]) {
+  canvas.addEventListener("pointermove", event => petPointerMove(event, canvas));
+  canvas.addEventListener("pointerleave", petPointerLeave);
+}
+petSceneCanvas.addEventListener("click", () => petTalk("page"));
+petSceneCanvas.addEventListener("keydown", petCanvasKeydown);
+byId("pet-floating-button").addEventListener("click", () => petTalk("floating"));
+
+function usePetSupply(supply) {
+  const pet = readPetState();
+  if (supply === "food") {
+    if (pet.food < 1) return;
+    pet.food--;
+    pet.happiness = Math.min(100, pet.happiness + 20);
+  } else {
+    if (pet.water < 1) return;
+    pet.water--;
+    pet.happiness = Math.min(100, pet.happiness + 12);
+  }
+  savePetState(pet);
+  renderPet();
+  petReact(supply === "food" ? "Yum! Thanks for the snack! 😊" : "Ahh, so refreshing! 💧😊");
+}
+
+byId("pet-name-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const input = byId("pet-name-input");
+  const name = input.value.trim().slice(0, 24);
+  if (!name) { input.focus(); return; }
+  const pet = readPetState();
+  pet.name = name;
+  savePetState(pet);
+  renderPet();
+  petReact("Nice to meet you properly! I'm " + name + "! 🐾");
+});
+byId("feed-pet").addEventListener("click", () => usePetSupply("food"));
+byId("water-pet").addEventListener("click", () => usePetSupply("water"));
+
+function selectTaskTab(name) {
+  for (const button of document.querySelectorAll("[data-task-tab]")) {
+    const selected = button.dataset.taskTab === name;
+    button.classList.toggle("is-active", selected);
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
+  for (const panel of document.querySelectorAll(".task-panel")) panel.hidden = panel.id !== "task-panel-" + name;
+  if (name === "online") renderOnlineTime();
+}
+
+for (const button of document.querySelectorAll("[data-task-tab]")) {
+  button.addEventListener("click", () => selectTaskTab(button.dataset.taskTab));
+  button.addEventListener("keydown", event => {
+    const tabs = [...document.querySelectorAll("[data-task-tab]")];
+    const index = tabs.indexOf(button);
+    const next = event.key === "ArrowRight" ? (index + 1) % tabs.length
+      : event.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length
+        : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    tabs[next].focus();
+    selectTaskTab(tabs[next].dataset.taskTab);
+  });
+}
+selectTaskTab("daily");
 
 function renderWeeklyXpChart() {
   const host = byId("weekly-xp-chart");
@@ -2723,9 +3448,11 @@ function recordStudyDay() {
   const key = "study-tutor-study-days:" + user.id;
   const days = localProfileList(key);
   const today = localDateKey(new Date());
-  if (!days.includes(today)) days.push(today);
+  if (days.includes(today)) return;
+  days.push(today);
   saveProfileList(key, days);
   renderStudyStreak();
+  renderWeeklyTasks();
 }
 
 function renderStudyStreak() {
@@ -2756,7 +3483,70 @@ function renderStudyStreak() {
     cell.append(element("span", initials[index], "streak-day-name"));
     host.append(cell);
   });
+  renderStreakCalendar();
 }
+
+let streakCalendarMonth = new Date();
+streakCalendarMonth.setDate(1);
+
+function renderStreakCalendar() {
+  if (!user || !byId("streak-calendar-grid")) return;
+  const month = new Date(streakCalendarMonth.getFullYear(), streakCalendarMonth.getMonth(), 1);
+  const completed = new Set(localProfileList("study-tutor-study-days:" + user.id));
+  const host = byId("streak-calendar-grid");
+  const total = completed.size;
+  byId("streak-calendar-total").textContent = total + (total === 1 ? " study day logged" : " study days logged");
+  byId("streak-calendar-month").textContent = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(month);
+  host.replaceChildren();
+  const offset = (month.getDay() + 6) % 7;
+  for (let blank = 0; blank < offset; blank++) {
+    const spacer = element("span", "", "streak-calendar-empty");
+    spacer.setAttribute("role", "presentation");
+    host.append(spacer);
+  }
+  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const today = localDateKey(new Date());
+  for (let dayNumber = 1; dayNumber <= daysInMonth; dayNumber++) {
+    const date = new Date(month.getFullYear(), month.getMonth(), dayNumber);
+    const key = localDateKey(date);
+    const active = completed.has(key);
+    const cell = element("div", "", "streak-calendar-day" + (active ? " is-active" : "") + (key === today ? " is-today" : ""));
+    cell.setAttribute("role", "gridcell");
+    cell.setAttribute("aria-label", new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(date)
+      + (active ? ": study day" : ": no study activity"));
+    cell.append(element("span", String(dayNumber), "streak-calendar-day-number"));
+    if (active) cell.append(element("span", "✦", "streak-calendar-sparkle"));
+    host.append(cell);
+  }
+  const current = new Date();
+  current.setDate(1);
+  byId("streak-calendar-next").disabled = month.getFullYear() > current.getFullYear()
+    || (month.getFullYear() === current.getFullYear() && month.getMonth() >= current.getMonth());
+}
+
+function shiftStreakCalendarMonth(amount) {
+  streakCalendarMonth = new Date(streakCalendarMonth.getFullYear(), streakCalendarMonth.getMonth() + amount, 1);
+  const current = new Date();
+  current.setDate(1);
+  if (streakCalendarMonth.getFullYear() > current.getFullYear()
+      || (streakCalendarMonth.getFullYear() === current.getFullYear() && streakCalendarMonth.getMonth() > current.getMonth())) {
+    streakCalendarMonth = current;
+  }
+  renderStreakCalendar();
+}
+
+byId("streak-calendar-open").addEventListener("click", () => {
+  streakCalendarMonth = new Date();
+  streakCalendarMonth.setDate(1);
+  renderStreakCalendar();
+  byId("streak-calendar-dialog").showModal();
+});
+byId("streak-calendar-close").addEventListener("click", () => byId("streak-calendar-dialog").close());
+byId("streak-calendar-previous").addEventListener("click", () => shiftStreakCalendarMonth(-1));
+byId("streak-calendar-next").addEventListener("click", () => shiftStreakCalendarMonth(1));
+byId("streak-calendar-dialog").addEventListener("click", event => {
+  if (event.target === byId("streak-calendar-dialog")) byId("streak-calendar-dialog").close();
+});
 
 function achievementDefinitions(data, extras) {
   const attempts = data.history || [];
