@@ -28,7 +28,7 @@ public class FileManager {
     }
 
     private void loadUsers(QuizManager manager) {
-        File file = new File(USERS_FILE);
+        File file = AppStorage.path(USERS_FILE).toFile();
         if (!file.exists()) return;
         try (Scanner sc = new Scanner(file, StandardCharsets.UTF_8)) {
             while (sc.hasNextLine()) {
@@ -46,7 +46,7 @@ public class FileManager {
     }
 
     private void loadQuestions(QuizManager manager) {
-        File file = new File(QUESTIONS_FILE);
+        File file = AppStorage.path(QUESTIONS_FILE).toFile();
         if (!file.exists()) return;
         try (Scanner sc = new Scanner(file, StandardCharsets.UTF_8)) {
             while (sc.hasNextLine()) {
@@ -66,7 +66,7 @@ public class FileManager {
     }
 
     private void loadAttempts(QuizManager manager) {
-        File file = new File(RESULTS_FILE);
+        File file = AppStorage.path(RESULTS_FILE).toFile();
         if (!file.exists()) return;
         try (Scanner sc = new Scanner(file, StandardCharsets.UTF_8)) {
             while (sc.hasNextLine()) {
@@ -131,7 +131,8 @@ public class FileManager {
     }
 
     private void writeLines(String file, int count, java.util.function.IntFunction<String> line) throws IOException {
-        Path temporary = Files.createTempFile(Path.of("."), file + "-", ".tmp");
+        Path target = AppStorage.path(file);
+        Path temporary = Files.createTempFile(target.getParent(), file + "-", ".tmp");
         try {
             try (BufferedWriter writer = Files.newBufferedWriter(temporary)) {
                 for (int i = 0; i < count; i++) {
@@ -139,7 +140,7 @@ public class FileManager {
                     writer.newLine();
                 }
             }
-            Files.move(temporary, Path.of(file), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(temporary);
         }
@@ -147,7 +148,8 @@ public class FileManager {
 
     /** Writes a text report containing the selected learner's quiz history. */
     public String exportStudyReport(QuizManager manager, String userId) throws IOException {
-        try (PrintWriter out = new PrintWriter(new FileWriter(REPORT_FILE, StandardCharsets.UTF_8))) {
+        Path report = AppStorage.path(REPORT_FILE);
+        try (PrintWriter out = new PrintWriter(new FileWriter(report.toFile(), StandardCharsets.UTF_8))) {
             out.println("=== PERSONAL STUDY PROGRESS REPORT ===");
             out.println("User ID: " + userId);
             out.println("Total Questions in Bank: " + manager.getQuestionCount());
@@ -160,6 +162,6 @@ public class FileManager {
                 }
             }
         }
-        return REPORT_FILE;
+        return report.toString();
     }
 }
