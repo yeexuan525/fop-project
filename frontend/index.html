@@ -629,6 +629,22 @@
     </div>
   </div>
 
+  <aside id="quiz-pet-reaction" class="quiz-pet-reaction" aria-live="polite" aria-atomic="true" hidden>
+    <button id="quiz-pet-reaction-close" class="quiz-pet-reaction-close" type="button" aria-label="Dismiss pet reaction">×</button>
+    <div class="quiz-pet-reaction-art" aria-hidden="true">
+      <span class="quiz-reaction-spark spark-a">✦</span><span class="quiz-reaction-spark spark-b">✧</span><span class="quiz-reaction-spark spark-c">✦</span>
+      <i class="quiz-reaction-confetti confetti-a"></i><i class="quiz-reaction-confetti confetti-b"></i><i class="quiz-reaction-confetti confetti-c"></i><i class="quiz-reaction-confetti confetti-d"></i>
+      <canvas id="quiz-pet-reaction-canvas" width="160" height="128"></canvas>
+    </div>
+    <div class="quiz-pet-reaction-copy">
+      <p id="quiz-pet-reaction-message" class="quiz-pet-reaction-message"></p>
+      <div class="quiz-pet-reaction-actions">
+        <button id="quiz-pet-reaction-review" class="primary" type="button" hidden>Review mistakes</button>
+        <button id="quiz-pet-reaction-continue" class="button ghost" type="button">Continue</button>
+      </div>
+    </div>
+  </aside>
+
   <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
   <button id="back-to-top" class="back-to-top is-hidden" type="button" aria-label="Back to top" title="Back to top" aria-hidden="true" tabindex="-1">↑</button>
   <button id="chat-to-bottom" class="back-to-bottom is-hidden" type="button" aria-label="Go to the end of the chat" title="Go to the latest message" aria-hidden="true" tabindex="-1">↓</button>

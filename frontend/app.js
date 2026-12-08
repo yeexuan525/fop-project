@@ -3474,6 +3474,10 @@ const petSceneCanvas = byId("pet-scene");
 const petBackgroundCanvas = byId("pet-background");
 const petBackgroundTransitionCanvas = byId("pet-background-transition");
 const petFloatingCanvas = byId("pet-floating-scene");
+const quizPetReactionCanvas = byId("quiz-pet-reaction-canvas");
+const quizPetReactionCard = byId("quiz-pet-reaction");
+let quizPetReactionMood = "";
+let quizPetReactionTimer = 0;
 let petHovered = false;
 let petFloatingJumpUntil = 0;
 let petHappyUntil = 0;
@@ -4117,6 +4121,7 @@ function drawPetSceneEvent(context, time) {
 }
 
 function drawPixelRedPanda(context, time, scale = 1, isFloating = false, interaction = null) {
+  const reaction = interaction?.reaction || "";
   const visualState = interaction?.appearance || petVisualState;
   const appearance = visualState || { equippedCosmetics: {}, happiness: 70 };
   const floatingHovered = isFloating && (interaction?.hovered ?? petHovered);
@@ -4144,11 +4149,11 @@ function drawPixelRedPanda(context, time, scale = 1, isFloating = false, interac
     : careAction === "water" ? Math.abs(Math.sin(careElapsed / 340 * Math.PI)) * 2.5 : 0;
   const hop = swimming ? sceneHop : floatingHovered ? -hoverHop : jumping ? -Math.sin(Math.max(0, jumpProgress) * Math.PI) * 9
     : sceneHop + Math.sin(time / 450) * .8 + walkStep + careNod;
-  const sleeping = !floatingHovered && (activeActivity === "nap" || (visualState?.background === "background-night"
+  const sleeping = !reaction && !floatingHovered && (activeActivity === "nap" || (visualState?.background === "background-night"
     && time % 18000 > 15100 && time % 18000 < 17600 && time > petHappyUntil));
-  const happyMode = (visualState?.happiness ?? 0) >= 60;
-  const happy = (!interaction?.standalone && time < petHappyUntil) || happyMode;
-  const blink = time % 5100 > 4950;
+  const happyMode = reaction ? reaction === "perfect" : (visualState?.happiness ?? 0) >= 60;
+  const happy = reaction ? reaction === "perfect" : ((!interaction?.standalone && time < petHappyUntil) || happyMode);
+  const blink = reaction === "perfect" || reaction === "low" ? false : time % 5100 > 4950;
   const equipped = appearance.equippedCosmetics || {};
   const itemFor = slot => PET_COSMETICS.find(item => item.id === equipped[slot]);
   const set = itemFor("set");
@@ -4252,15 +4257,27 @@ function drawPixelRedPanda(context, time, scale = 1, isFloating = false, interac
   const closedRight = sleeping || blink;
   if (closedLeft) pixelRect(context, 70, 65, 9, 2, "#653a38");
   else {
-    pixelRect(context, 70, 60, 9, 11, "#fff0d2"); pixelRect(context, 71, 61, 7, 9, "#fff");
-    pixelRect(context, 73, 62, 5, 8, "#563442"); pixelRect(context, 74, 63, 4, 6, "#291d31");
-    pixelRect(context, 74, 62, 2, 2, "#fff"); pixelRect(context, 77, 68, 2, 2, "#fff");
+    if (reaction === "perfect") {
+      pixelRect(context, 69, 58, 11, 15, "#fff0d2"); pixelRect(context, 70, 59, 9, 13, "#fff");
+      pixelRect(context, 72, 61, 6, 10, "#563442"); pixelRect(context, 73, 62, 5, 8, "#291d31");
+      pixelRect(context, 73, 61, 3, 3, "#fff"); pixelRect(context, 77, 68, 2, 2, "#fff");
+    } else {
+      pixelRect(context, 70, 60, 9, 11, "#fff0d2"); pixelRect(context, 71, 61, 7, 9, "#fff");
+      pixelRect(context, 73, 62, 5, 8, "#563442"); pixelRect(context, 74, 63, 4, 6, "#291d31");
+      pixelRect(context, 74, 62, 2, 2, "#fff"); pixelRect(context, 77, 68, 2, 2, "#fff");
+    }
   }
   if (closedRight) pixelRect(context, 86, 65, 9, 2, "#653a38");
   else {
-    pixelRect(context, 86, 60, 9, 11, "#fff0d2"); pixelRect(context, 87, 61, 7, 9, "#fff");
-    pixelRect(context, 89, 62, 5, 8, "#563442"); pixelRect(context, 90, 63, 4, 6, "#291d31");
-    pixelRect(context, 90, 62, 2, 2, "#fff"); pixelRect(context, 93, 68, 2, 2, "#fff");
+    if (reaction === "perfect") {
+      pixelRect(context, 85, 58, 11, 15, "#fff0d2"); pixelRect(context, 86, 59, 9, 13, "#fff");
+      pixelRect(context, 88, 61, 6, 10, "#563442"); pixelRect(context, 89, 62, 5, 8, "#291d31");
+      pixelRect(context, 89, 61, 3, 3, "#fff"); pixelRect(context, 93, 68, 2, 2, "#fff");
+    } else {
+      pixelRect(context, 86, 60, 9, 11, "#fff0d2"); pixelRect(context, 87, 61, 7, 9, "#fff");
+      pixelRect(context, 89, 62, 5, 8, "#563442"); pixelRect(context, 90, 63, 4, 6, "#291d31");
+      pixelRect(context, 90, 62, 2, 2, "#fff"); pixelRect(context, 93, 68, 2, 2, "#fff");
+    }
   }
   pixelRect(context, 80, 69, 4, 3, "#643b35");
   pixelRect(context, 81, 72, 2, 3, "#643b35");
@@ -4351,6 +4368,19 @@ function drawPixelRedPanda(context, time, scale = 1, isFloating = false, interac
       pixelRect(context, 101, dropletY, 3, 4, "#79d8f0"); pixelRect(context, 102, dropletY - 2, 2, 3, "#b5efff");
     }
   }
+  if (reaction === "perfect") {
+    // Lift both cream-tipped paws for a little celebratory cheer.
+    pixelRect(context, 62, 81, 8, 11, "#65372e"); pixelRect(context, 64, 82, 5, 9, outfit?.color || "#ed603c");
+    pixelRect(context, 59, 75, 10, 9, "#65372e"); pixelRect(context, 61, 76, 7, 7, "#fff8e4");
+    pixelRect(context, 91, 81, 8, 11, "#65372e"); pixelRect(context, 93, 82, 5, 9, outfit?.color || "#ed603c");
+    pixelRect(context, 93, 75, 10, 9, "#65372e"); pixelRect(context, 94, 76, 7, 7, "#fff8e4");
+  } else if (reaction === "low") {
+    // Tiny blue tears and a drooping mouth give the panda a playful pout.
+    pixelRect(context, 68, 70, 3, 6, "#62c4e4"); pixelRect(context, 69, 75, 3, 3, "#d9f6ff");
+    pixelRect(context, 94, 70, 3, 6, "#62c4e4"); pixelRect(context, 93, 75, 3, 3, "#d9f6ff");
+    pixelRect(context, 78, 77, 3, 2, "#643b35"); pixelRect(context, 81, 79, 4, 2, "#643b35");
+    pixelRect(context, 85, 77, 3, 2, "#643b35");
+  }
   context.restore();
 }
 
@@ -4366,6 +4396,16 @@ function drawPetCanvas(canvas, timestamp, withLandscape) {
     if (petVisualState?.location) drawPetHomeScene(context, timestamp, petVisualState.location);
     else drawPixelLandscape(context, timestamp, petVisualState?.background);
     context.restore();
+    return;
+  }
+  if (canvas === quizPetReactionCanvas) {
+    drawPixelRedPanda(context, timestamp, 1.24, true, {
+      hovered: false,
+      jumpUntil: 0,
+      standalone: true,
+      reaction: quizPetReactionMood,
+      appearance: petVisualState || readPetState()
+    });
     return;
   }
   if (canvas === loginPanda) {
@@ -4388,6 +4428,7 @@ function animatePetScenes(timestamp) {
       drawPetCanvas(petBackgroundCanvas, timestamp, true);
       drawPetCanvas(petSceneCanvas, timestamp, false);
       drawPetCanvas(petFloatingCanvas, timestamp, false);
+      if (quizPetReactionCard && !quizPetReactionCard.hidden) drawPetCanvas(quizPetReactionCanvas, timestamp, false);
       drawPetHomeMapArt(timestamp);
       announcePetSceneMoment(timestamp);
     } else {
@@ -5342,6 +5383,7 @@ topicGenerateForm.addEventListener("submit", async event => {
 practiceForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (quiz) return;
+  dismissQuizPetReaction();
   const button = byId("start-practice");
   const topics = topicSelect.selectedOptions?.length ? [...topicSelect.selectedOptions].map(option => option.value).filter(Boolean) : [];
   const favorites = topics.includes(FAVORITES_TOPIC);
@@ -5541,6 +5583,46 @@ function resetQuiz() {
   byId("start-practice").disabled = !selectedPracticeTopics.size && topicSelect.value !== FAVORITES_TOPIC;
 }
 
+function dismissQuizPetReaction() {
+  window.clearTimeout(quizPetReactionTimer);
+  if (!quizPetReactionCard || quizPetReactionCard.hidden) return;
+  quizPetReactionCard.classList.add("is-dismissing");
+  window.setTimeout(() => {
+    quizPetReactionCard.hidden = true;
+    quizPetReactionCard.dataset.mood = "";
+    quizPetReactionCard.classList.remove("is-dismissing");
+    quizPetReactionMood = "";
+  }, 190);
+}
+
+function showQuizPetReaction(result, hasMistakes) {
+  const score = Number(result.score) || 0;
+  const total = Number(result.total) || 0;
+  const accuracy = total > 0 ? score / total : 0;
+  const mood = total > 0 && score === total ? "perfect" : accuracy >= .5 ? "medium" : "low";
+  const lines = {
+    perfect: ["Bravo! Full marks!", "Genius mode unlocked!", "Unstoppable!"],
+    medium: ["Nice try! Almost perfect—let’s review the mistakes!", "Great effort! A quick review will make it even stronger!"],
+    low: ["Ouch... let’s check the Mistake Notebook together!", "Don’t give up yet—round two?", "Every try helps you learn. Let’s review together!"]
+  };
+  quizPetReactionMood = mood;
+  petVisualState = readPetState();
+  quizPetReactionCard.dataset.mood = mood;
+  byId("quiz-pet-reaction-message").textContent = lines[mood][Math.floor(Math.random() * lines[mood].length)];
+  byId("quiz-pet-reaction-review").hidden = !hasMistakes;
+  quizPetReactionCard.classList.remove("is-dismissing");
+  quizPetReactionCard.hidden = false;
+  window.clearTimeout(quizPetReactionTimer);
+  quizPetReactionTimer = window.setTimeout(dismissQuizPetReaction, 12000);
+}
+
+byId("quiz-pet-reaction-close").addEventListener("click", dismissQuizPetReaction);
+byId("quiz-pet-reaction-continue").addEventListener("click", dismissQuizPetReaction);
+byId("quiz-pet-reaction-review").addEventListener("click", () => {
+  dismissQuizPetReaction();
+  byId("review-mistakes").click();
+});
+
 function showResult(result) {
   recordCompletedQuiz(result, Boolean(quiz?.favoritePractice));
   recordStudyDay();
@@ -5552,6 +5634,7 @@ function showResult(result) {
   const hasMistakes = Array.isArray(result.mistakes) && result.mistakes.length > 0;
   status("quiz-feedback", "Quiz saved." + (hasMistakes ? " Review missed questions in your notebook." : " Every answer was correct."));
   byId("review-mistakes").hidden = !hasMistakes;
+  showQuizPetReaction(result, hasMistakes);
   byId("quit-quiz").hidden = false;
   byId("quit-quiz").textContent = "Close";
   toast("Quiz saved · " + result.score + "/" + result.total + " marks · +10 XP.");
