@@ -16,24 +16,24 @@
   <main id="auth" class="auth">
     <section class="auth-intro">
       <div class="brand"><img class="brand-symbol-image" src="/scoreup-mark.png" alt=""> SCOREUP</div>
-      <div>
-        <h1>Make your next study session count.</h1>
-        <p>Turn class materials into quizzes, see where you need practice, and go into your exam with a plan.</p>
+      <div class="auth-welcome">
+        <span class="auth-kicker">YOUR STUDY BUDDY IS READY</span>
+        <h1>Turn your lecture slides into bite-sized quizzes.</h1>
+        <p>Small study wins, one cozy session at a time.</p>
       </div>
-      <div class="auth-showcase" aria-label="SCOREUP features">
-        <article class="auth-slide is-active" aria-hidden="false"><div class="showcase-window quiz-preview"><span class="showcase-label">PRACTICE</span><strong>What is the main idea?</strong><i></i><i></i><i></i><span class="showcase-progress"><b></b></span></div><div class="showcase-caption"><strong>Practice with your own materials</strong><span>Turn slides and notes into a quick quiz.</span></div></article>
-        <article class="auth-slide" aria-hidden="true"><div class="showcase-window tutor-preview"><span class="showcase-label">AI TUTOR</span><span class="showcase-bubble">Can you explain this another way?</span><span class="showcase-answer">Of course! Let’s break it into a simple example…</span><i></i></div><div class="showcase-caption"><strong>Get help that makes sense</strong><span>Ask follow-up questions at your own pace.</span></div></article>
-        <article class="auth-slide" aria-hidden="true"><div class="showcase-window progress-preview"><span class="showcase-label">YOUR PROGRESS</span><strong>Small steps add up</strong><div class="showcase-bars"><i></i><i></i><i></i><i></i><i></i></div><span class="showcase-chip">Weekly study streak</span></div><div class="showcase-caption"><strong>See how far you’ve come</strong><span>Keep your study plan clear and manageable.</span></div></article>
-        <button type="button" id="showcase-previous" class="showcase-arrow showcase-previous" aria-label="Previous feature">‹</button>
-        <button type="button" id="showcase-next" class="showcase-arrow showcase-next" aria-label="Next feature">›</button>
-        <div class="showcase-dots" aria-label="Feature slides"><button type="button" data-showcase-slide="0" aria-label="Show practice preview" class="is-active"></button><button type="button" data-showcase-slide="1" aria-label="Show tutor preview"></button><button type="button" data-showcase-slide="2" aria-label="Show progress preview"></button></div>
+      <div class="auth-study-art">
+        <span class="study-sparkle sparkle-one" data-reactive-float aria-hidden="true">✦</span><span class="study-sparkle sparkle-two" data-reactive-float aria-hidden="true">✧</span><span class="study-sparkle sparkle-three" data-reactive-float aria-hidden="true">✦</span>
+        <div class="study-note-card" data-reactive-float aria-hidden="true"><span>QUICK QUIZ</span><strong>Ready when you are</strong><div class="study-note-lines"><i></i><i></i><i></i></div><b>3 bite-sized questions <span>✓</span></b></div>
+        <div class="study-book-stack" aria-hidden="true"><i></i><i></i><i></i></div>
+        <canvas id="login-mascot" class="login-mascot" width="160" height="128" role="button" tabindex="0" aria-label="Say hello to your red panda study buddy" draggable="false">Your red panda study buddy.</canvas>
+        <div class="study-cup" data-reactive-float aria-hidden="true"><span>✿</span></div>
       </div>
     </section>
     <section class="auth-main">
       <div class="auth-content">
         <div class="auth-tabs" role="group" aria-label="Account options">
-          <button type="button" data-auth="login" aria-pressed="true">Sign in</button>
-          <button type="button" data-auth="signup" aria-pressed="false">Create account</button>
+          <button type="button" data-auth="login" aria-pressed="true">Log in</button>
+          <button type="button" data-auth="signup" aria-pressed="false">Sign up</button>
         </div>
         <h2 id="auth-title">Welcome back</h2>
         <p id="auth-description" class="muted">Sign in to your study workspace.</p>
@@ -43,11 +43,11 @@
             <span id="name-error" class="field-error" hidden></span>
           </label>
           <label><span id="account-label">Email or user ID</span>
-            <input name="id" autocomplete="username" maxlength="150" required aria-describedby="account-hint account-error">
+            <input name="id" autocomplete="username" maxlength="150" placeholder="Email or username" required aria-describedby="account-hint account-error">
             <span id="account-hint" class="field-hint">Your school email, Gmail, or the ID you signed up with.</span>
             <span id="account-error" class="field-error" hidden></span>
           </label>
-          <label>Password <span class="password-entry"><input name="pw" type="password" autocomplete="current-password" maxlength="128" required aria-describedby="pw-hint pw-error"><button class="password-toggle" type="button" data-password-toggle="pw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m4 4 16 16"/></svg></button></span>
+          <label>Password <span class="password-entry"><input name="pw" type="password" autocomplete="current-password" maxlength="128" placeholder="Enter your password" required aria-describedby="pw-hint pw-error"><button class="password-toggle" type="button" data-password-toggle="pw" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m4 4 16 16"/></svg></button></span>
             <span id="pw-hint" class="field-hint" hidden>Use at least 8 characters.</span>
             <span id="pw-error" class="field-error" hidden></span>
           </label>

@@ -285,52 +285,83 @@ try {
 
 byId("theme-toggle").addEventListener("click", toggleTheme);
 
-const authSlides = [...document.querySelectorAll(".auth-slide")];
-const authSlideDots = [...document.querySelectorAll(".showcase-dots button")];
-const authShowcase = document.querySelector(".auth-showcase");
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-let authSlideIndex = 0;
-let showcasePaused = false;
-let showcaseResumeTimer = 0;
-function showAuthSlide(index) {
-  if (!authSlides.length) return;
-  authSlideIndex = (index + authSlides.length) % authSlides.length;
-  authSlides.forEach((slide, at) => {
-    slide.classList.toggle("is-active", at === authSlideIndex);
-    slide.setAttribute("aria-hidden", String(at !== authSlideIndex));
-    if (authSlideDots[at]) {
-      authSlideDots[at].classList.toggle("is-active", at === authSlideIndex);
-      authSlideDots[at].setAttribute("aria-current", at === authSlideIndex ? "true" : "false");
-    }
+// Give the login illustration a little life when a pointer passes nearby.
+// The motion stays subtle and is disabled for touch and reduced-motion users.
+const authStudyArt = document.querySelector(".auth-study-art");
+const authFloaters = authStudyArt
+  ? [...authStudyArt.querySelectorAll("[data-reactive-float]")]
+  : [];
+const authReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+let authPointerPosition = null;
+let authFloatFrame = 0;
+
+function resetAuthFloaters() {
+  authFloaters.forEach((item) => {
+    item.style.setProperty("--repel-x", "0px");
+    item.style.setProperty("--repel-y", "0px");
   });
 }
-function pauseShowcase(pause) {
-  showcasePaused = pause;
-  window.clearTimeout(showcaseResumeTimer);
-  if (!pause) showcaseResumeTimer = window.setTimeout(() => { showcasePaused = false; }, 4000);
-}
-byId("showcase-previous").addEventListener("click", () => { pauseShowcase(true); showAuthSlide(authSlideIndex - 1); });
-byId("showcase-next").addEventListener("click", () => { pauseShowcase(true); showAuthSlide(authSlideIndex + 1); });
-document.querySelectorAll("[data-showcase-slide]").forEach(button => button.addEventListener("click", () => {
-  pauseShowcase(true);
-  showAuthSlide(Number(button.dataset.showcaseSlide));
-}));
-if (authShowcase) {
-  authShowcase.addEventListener("pointerenter", () => { showcasePaused = true; });
-  authShowcase.addEventListener("pointerleave", () => pauseShowcase(false));
-  authShowcase.addEventListener("focusin", () => { showcasePaused = true; });
-  authShowcase.addEventListener("focusout", () => pauseShowcase(false));
-  authShowcase.addEventListener("keydown", event => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    pauseShowcase(true);
-    showAuthSlide(authSlideIndex + (event.key === "ArrowRight" ? 1 : -1));
+
+if (authStudyArt && authFloaters.length) {
+  authStudyArt.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch" || authReducedMotion?.matches) return;
+    authPointerPosition = { x: event.clientX, y: event.clientY };
+    if (authFloatFrame) return;
+
+    authFloatFrame = window.requestAnimationFrame(() => {
+      authFloatFrame = 0;
+      if (!authPointerPosition) return;
+
+      const maxDistance = 155;
+      const maxShift = window.matchMedia("(max-width: 980px)").matches ? 8 : 14;
+      authFloaters.forEach((item) => {
+        const rect = item.getBoundingClientRect();
+        const dx = rect.left + rect.width / 2 - authPointerPosition.x;
+        const dy = rect.top + rect.height / 2 - authPointerPosition.y;
+        const distance = Math.hypot(dx, dy);
+        const strength = Math.max(0, (maxDistance - distance) / maxDistance);
+        const shift = maxShift * strength;
+        const divisor = distance || 1;
+        item.style.setProperty("--repel-x", `${(dx / divisor * shift).toFixed(1)}px`);
+        item.style.setProperty("--repel-y", `${(dy / divisor * shift).toFixed(1)}px`);
+      });
+    });
+  });
+
+  authStudyArt.addEventListener("pointerleave", () => {
+    authPointerPosition = null;
+    resetAuthFloaters();
+  });
+
+  authReducedMotion?.addEventListener?.("change", (event) => {
+    if (!event.matches) return;
+    authPointerPosition = null;
+    resetAuthFloaters();
   });
 }
-window.setInterval(() => {
-  if (byId("auth").hidden || showcasePaused || authSlides.length < 2 || reducedMotion.matches) return;
-  showAuthSlide(authSlideIndex + 1);
-}, 5200);
+
+const loginPanda = document.querySelector(".login-mascot");
+let loginPandaHovered = false;
+let loginPandaJumpUntil = 0;
+
+function exciteLoginPanda() {
+  if (!loginPanda) return;
+  loginPandaJumpUntil = authReducedMotion?.matches ? 0 : performance.now() + 850;
+}
+
+loginPanda?.addEventListener("click", exciteLoginPanda);
+loginPanda?.addEventListener("pointerenter", (event) => {
+  if (event.pointerType === "touch" || authReducedMotion?.matches) return;
+  loginPandaHovered = true;
+  loginPandaJumpUntil = performance.now() + 850;
+});
+loginPanda?.addEventListener("pointerleave", () => { loginPandaHovered = false; });
+loginPanda?.addEventListener("keydown", (event) => {
+  if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
+  event.preventDefault();
+  exciteLoginPanda();
+});
+
 /* ------------------------------------------------------------------ */
 /* Toasts                                                              */
 /* ------------------------------------------------------------------ */
@@ -4085,35 +4116,39 @@ function drawPetSceneEvent(context, time) {
   }
 }
 
-function drawPixelRedPanda(context, time, scale = 1, isFloating = false) {
-  const floatingHovered = isFloating && petHovered;
-  const jumping = isFloating && time < petFloatingJumpUntil;
-  const jumpProgress = jumping ? 1 - (petFloatingJumpUntil - time) / 850 : 0;
+function drawPixelRedPanda(context, time, scale = 1, isFloating = false, interaction = null) {
+  const visualState = interaction?.appearance || petVisualState;
+  const appearance = visualState || { equippedCosmetics: {}, happiness: 70 };
+  const floatingHovered = isFloating && (interaction?.hovered ?? petHovered);
+  const jumpUntil = interaction?.jumpUntil ?? petFloatingJumpUntil;
+  const jumping = isFloating && time < jumpUntil;
+  const jumpProgress = jumping ? 1 - (jumpUntil - time) / 850 : 0;
   const hoverHop = floatingHovered ? Math.abs(Math.sin(time / 270)) * 10 : 0;
-  const wandering = petWanderMotion(time);
+  const wandering = interaction?.standalone
+    ? { x: 0, walking: false, hop: 0, walkBlend: 0 }
+    : petWanderMotion(time);
   if (isFloating) {
     wandering.x *= .35;
     wandering.walking = false;
   } else {
     wandering.x = Math.max(-13, Math.min(13, wandering.x));
   }
-  const walkStep = (wandering.walking || petMapWalking) ? -Math.abs(Math.sin(time / 150)) * 1.7 * (wandering.walkBlend ?? 1) : 0;
+  const walkStep = (wandering.walking || (!interaction?.standalone && petMapWalking)) ? -Math.abs(Math.sin(time / 150)) * 1.7 * (wandering.walkBlend ?? 1) : 0;
   const sceneHop = wandering.hop || 0;
-  const activeActivity = petActivityLocation === petVisualState?.location && time < petActivityUntil ? petActivity : "";
+  const activeActivity = !interaction?.standalone && petActivityLocation === visualState?.location && time < petActivityUntil ? petActivity : "";
   const swimBlend = !isFloating ? (wandering.swimBlend ?? (activeActivity === "swim" ? 1 : 0)) : 0;
   const swimming = swimBlend > .03;
-  const careAction = time < petCareActionUntil ? petCareAction : "";
+  const careAction = !interaction?.standalone && time < petCareActionUntil ? petCareAction : "";
   const careElapsed = careAction ? 2600 - (petCareActionUntil - time) : 0;
   const careNod = careAction === "food" ? Math.abs(Math.sin(careElapsed / 165 * Math.PI)) * 2
     : careAction === "water" ? Math.abs(Math.sin(careElapsed / 340 * Math.PI)) * 2.5 : 0;
   const hop = swimming ? sceneHop : floatingHovered ? -hoverHop : jumping ? -Math.sin(Math.max(0, jumpProgress) * Math.PI) * 9
     : sceneHop + Math.sin(time / 450) * .8 + walkStep + careNod;
-  const sleeping = !floatingHovered && (activeActivity === "nap" || (petVisualState?.background === "background-night"
+  const sleeping = !floatingHovered && (activeActivity === "nap" || (visualState?.background === "background-night"
     && time % 18000 > 15100 && time % 18000 < 17600 && time > petHappyUntil));
-  const happyMode = (petVisualState?.happiness ?? 0) >= 60;
-  const happy = time < petHappyUntil || happyMode;
+  const happyMode = (visualState?.happiness ?? 0) >= 60;
+  const happy = (!interaction?.standalone && time < petHappyUntil) || happyMode;
   const blink = time % 5100 > 4950;
-  const appearance = petVisualState || { equippedCosmetics: {}, happiness: 70 };
   const equipped = appearance.equippedCosmetics || {};
   const itemFor = slot => PET_COSMETICS.find(item => item.id === equipped[slot]);
   const set = itemFor("set");
@@ -4333,17 +4368,31 @@ function drawPetCanvas(canvas, timestamp, withLandscape) {
     context.restore();
     return;
   }
+  if (canvas === loginPanda) {
+    const frameTime = authReducedMotion?.matches ? 0 : timestamp;
+    drawPixelRedPanda(context, frameTime, 1.24, true, {
+      hovered: loginPandaHovered && !authReducedMotion?.matches,
+      jumpUntil: authReducedMotion?.matches ? 0 : loginPandaJumpUntil,
+      standalone: true,
+      appearance: { happiness: 80, equippedCosmetics: {} }
+    });
+    return;
+  }
   drawPixelRedPanda(context, timestamp, 1, canvas === petFloatingCanvas);
   if (canvas === petSceneCanvas) drawPetSceneEvent(context, timestamp);
 }
 
 function animatePetScenes(timestamp) {
-  if (user && !document.hidden) {
-    drawPetCanvas(petBackgroundCanvas, timestamp, true);
-    drawPetCanvas(petSceneCanvas, timestamp, false);
-    drawPetCanvas(petFloatingCanvas, timestamp, false);
-    drawPetHomeMapArt(timestamp);
-    announcePetSceneMoment(timestamp);
+  if (!document.hidden) {
+    if (user) {
+      drawPetCanvas(petBackgroundCanvas, timestamp, true);
+      drawPetCanvas(petSceneCanvas, timestamp, false);
+      drawPetCanvas(petFloatingCanvas, timestamp, false);
+      drawPetHomeMapArt(timestamp);
+      announcePetSceneMoment(timestamp);
+    } else {
+      drawPetCanvas(loginPanda, timestamp, false);
+    }
   }
   window.requestAnimationFrame(animatePetScenes);
 }
