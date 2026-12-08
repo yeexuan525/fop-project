@@ -48,6 +48,8 @@ let studyTrackInterval = 0;
 let dailyStudyRefreshInterval = 0;
 let petCountdownInterval = 0;
 let petActiveTickAt = 0;
+const MAX_ACTIVE_TICK_GAP_SECONDS = 10;
+const MAX_STUDY_TRACK_GAP_SECONDS = 15;
 const MAX_UPLOAD = 10 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = ["pdf", "docx", "ppt", "pptx", "txt", "png", "jpg", "jpeg", "webp"];
 const TIMER_CHOICES = [0, 900, 1800, 3600];
@@ -60,17 +62,21 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     advancePetActiveTime(Date.now(), true);
     petActiveTickAt = 0;
+    stopStudyTimeTracking();
     return;
   }
   petActiveTickAt = user ? Date.now() : 0;
+  if (user) startStudyTimeTracking();
 });
 window.addEventListener("pagehide", () => {
   if (!user) return;
   advancePetActiveTime(Date.now(), true);
   petActiveTickAt = 0;
+  stopStudyTimeTracking();
 });
 window.addEventListener("pageshow", () => {
   petActiveTickAt = user && !document.hidden ? Date.now() : 0;
+  if (user && !document.hidden) startStudyTimeTracking();
 });
 let progress;
 let achievementsReady = false;
@@ -884,7 +890,13 @@ function renderDailyStudyTime() {
 function saveStudyTimeSegment() {
   if (!user || !studySegmentStarted) return;
   const now = Date.now();
-  const seconds = Math.floor((now - studySegmentStarted) / 1000);
+  const elapsedMilliseconds = Math.max(0, now - studySegmentStarted);
+  if (elapsedMilliseconds > MAX_STUDY_TRACK_GAP_SECONDS * 1000) {
+    // A suspended browser can resume with a large Date.now() gap. Do not count it as study time.
+    studySegmentStarted = now;
+    return;
+  }
+  const seconds = Math.floor(elapsedMilliseconds / 1000);
   if (!seconds) return;
   studySegmentStarted += seconds * 1000;
   try {
@@ -897,6 +909,7 @@ function saveStudyTimeSegment() {
   renderDailyStudyTime();
 }
 function startStudyTimeTracking() {
+  if (!user || document.hidden) return;
   if (studySegmentStarted) return;
   studySegmentStarted = Date.now();
   if (!studyTrackInterval) studyTrackInterval = window.setInterval(saveStudyTimeSegment, 10000);
@@ -907,7 +920,6 @@ function stopStudyTimeTracking() {
   window.clearInterval(studyTrackInterval);
   studyTrackInterval = 0;
 }
-window.addEventListener("pagehide", saveStudyTimeSegment);
 
 const profileAvatarHover = byId("profile-avatar-hover");
 const profileAvatarTrigger = byId("profile-avatar-trigger");
@@ -3202,7 +3214,7 @@ function renderPet() {
   mood.classList.toggle("needs-care", !happyMode);
   const coinDrop = byId("pet-coin-drop");
   const liveElapsed = petActiveTickAt && user && !document.hidden
-    ? Math.max(0, Math.min(60, Math.floor((Date.now() - petActiveTickAt) / 1000))) : 0;
+    ? Math.max(0, Math.min(MAX_ACTIVE_TICK_GAP_SECONDS, Math.floor((Date.now() - petActiveTickAt) / 1000))) : 0;
   const coinSeconds = Math.max(0, 30 * 60 - pet.coinProgressSeconds - liveElapsed);
   const coinTime = String(Math.floor(coinSeconds / 60)).padStart(2, "0") + ":" + String(coinSeconds % 60).padStart(2, "0");
   byId("pet-coin-countdown").textContent = coinTime;
@@ -3516,7 +3528,7 @@ function advancePetActiveTime(now = Date.now(), flushHidden = false) {
   if (!user) return;
   if (document.hidden && !flushHidden) { petActiveTickAt = 0; return; }
   const elapsedSinceTick = petActiveTickAt ? Math.floor((now - petActiveTickAt) / 1000) : 0;
-  const elapsed = Math.max(0, elapsedSinceTick);
+  const elapsed = elapsedSinceTick > MAX_ACTIVE_TICK_GAP_SECONDS ? 0 : Math.max(0, elapsedSinceTick);
   petActiveTickAt = now;
   if (!elapsed) return;
   const pet = readPetState();

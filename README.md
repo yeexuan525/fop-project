@@ -31,7 +31,7 @@ For password reset emails, add `SMTP_USER` and `SMTP_APP_PASSWORD` to the same i
 
 The Materials page opens YouTube search results for a saved topic or custom description in a new tab. This direct-link flow does not require a `YOUTUBE_API_KEY` and does not embed video results in the website.
 
-Upload a PDF, DOCX, PPTX, TXT, PNG, JPG, or WebP file of up to 10 MB to your material library. Java extracts document body and slide text from DOCX and PPTX files. Text-based materials work with either provider. Gemini can also receive PDF and image attachments directly; ILMU uses pasted/extracted text for those formats. Legacy .doc/.ppt files should be saved as DOCX/PPTX or exported to PDF.
+Upload a PDF, DOCX, legacy PPT (.ppt), PPTX, TXT, PNG, JPG, or WebP file of up to 10 MB to your material library. Legacy .ppt files can be uploaded and stored, but their contents cannot be extracted for AI quiz generation; save them as PPTX first to generate questions. Java extracts document body and slide text from DOCX and PPTX files. Text-based materials work with either provider. Gemini can also receive PDF and image attachments directly; ILMU uses pasted/extracted text for those formats. Legacy .doc files are not accepted and should be converted before upload.
 
 The app retains the generated questions in the shared question bank. Uploaded files are processed during generation. New accounts store salted password hashes. Existing accounts keep their original login behavior.
 
@@ -47,6 +47,8 @@ The app retains the generated questions in the shared question bank. Uploaded fi
 - `schedule.txt` stores each student's calendar events, including event type, date, time, notes, and reminder interval.
 - `avatars.txt` stores profile pictures as Base64 text records. Both files are ignored by Git because they may contain private student information.
 - `study_report.txt` is produced when a user exports their study report.
+
+Some browser-only settings and progress (such as theme/sidebar preferences, avatar presets, topic colors, pet state, XP/tasks, and online-time totals) are currently stored in `localStorage`, not in Java TXT files. They persist in that browser for that account and are not shared with another browser/device. If the assignment requires every piece of application data to be stored in TXT files, this remains a compliance gap to address; the Java account, quiz, attempt, material, schedule, and avatar data use the text-file storage described above.
 
 The heatmap uses total earned marks divided by total available marks per topic. Revision suggestions rank topics from lowest to highest. Quick review gives five minutes for up to five questions on the lowest-scoring topic, with previously missed questions first when they are still in the bank.
 
