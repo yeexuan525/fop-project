@@ -401,16 +401,19 @@
         <article class="card generate-card topic-generator-card">
           <div class="card-head"><div><h2>Instant Quiz Generator</h2><p class="muted">Make practice questions from any topic.</p></div><span class="gen-badge" aria-hidden="true"><img class="ai-brand-icon" src="/scoreup-mark.png" alt="">AI</span></div>
           <form id="topic-generate-form" novalidate>
-            <div class="generate-grid">
+            <div class="topic-generate-grid">
+              <label>Folder <select id="generated-quiz-folder" required></select></label>
               <label class="grow">Topic <input id="generate-topic" maxlength="100" placeholder="e.g. Photosynthesis, Java loops, World War 2" required></label>
               <label>Questions
                 <select id="generate-count"><option value="5">5 questions</option><option value="10" selected>10 questions</option><option value="15">15 questions</option><option value="20">20 questions</option></select>
               </label>
+            </div>
+            <div class="topic-generate-type-row">
               <label>Type
                 <select id="generate-type"><option value="mixed" selected>Mixed (MCQ + fill-in)</option><option value="mcq">Multiple choice only</option><option value="fill">Fill-in-the-blank only</option></select>
               </label>
             </div>
-            <div class="save-quiz-layout"><div class="save-quiz-row"><label for="save-generated-quiz">Would you like to save this quiz?</label><input id="save-generated-quiz" type="checkbox"></div><label id="generated-quiz-folder-wrap" class="generated-quiz-folder" hidden>Folder <select id="generated-quiz-folder"></select></label></div>
+            <label class="topic-generate-guidance">Extra guidance for AI (optional)<textarea id="generate-instructions" rows="3" maxlength="1200" placeholder="Add a focus area or explain what you want the questions to cover."></textarea></label>
             <button class="primary" id="topic-generate-submit"><span class="button-spinner" aria-hidden="true"></span><span class="button-label">Generate questions</span></button>
             <p id="topic-generate-status" class="status" role="status" aria-live="polite"></p>
           </form>

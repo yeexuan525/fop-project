@@ -1521,6 +1521,7 @@ public class WebServer {
     private static void generate(HttpExchange exchange, String query, String userId, String route)
             throws IOException, InvalidQuizInputException, AIServiceException {
         String topic = getParam(query, "topic").strip();
+        String instructions = getParam(query, "instructions").replaceAll("\\s+", " ").strip();
         String quantity = getParam(query, "count");
         if (topic.isEmpty() || topic.length() > 100 || topic.matches("(?s).*[|\\p{Cntrl}].*")) {
             throw new InvalidQuizInputException("Enter a topic of 1–100 characters without pipes or line breaks.");
@@ -1533,17 +1534,17 @@ public class WebServer {
         if (count < 1 || count > 20) {
             throw new InvalidQuizInputException("Questions must be a whole number from 1 to 20.");
         }
-        boolean saveGeneratedQuiz = route.equals("generate-material") || !"false".equalsIgnoreCase(getParam(query, "store"));
-        String folder = saveGeneratedQuiz ? getParam(query, "folder").strip() : "";
-        if (saveGeneratedQuiz) {
-            if (folder.isEmpty()) folder = "Others";
-            boolean ownedFolder = false;
-            for (int i = 0; i < studyFolderCount; i++) {
-                if (studyFolders[i].userId().equalsIgnoreCase(userId) && studyFolders[i].name().equalsIgnoreCase(folder)) ownedFolder = true;
-            }
-            if (!ownedFolder && folder.equalsIgnoreCase("Others")) { ensureOthersFolder(userId); ownedFolder = true; }
-            if (!ownedFolder) throw new InvalidQuizInputException("Choose one of your folders.");
+        if (instructions.length() > 1200 || instructions.matches("(?s).*\\p{Cntrl}.*")) {
+            throw new InvalidQuizInputException("Keep extra guidance under 1,200 characters.");
         }
+        String folder = getParam(query, "folder").strip();
+        if (folder.isEmpty()) throw new InvalidQuizInputException("Choose a folder to save this quiz in.");
+        boolean ownedFolder = false;
+        for (int i = 0; i < studyFolderCount; i++) {
+            if (studyFolders[i].userId().equalsIgnoreCase(userId) && studyFolders[i].name().equalsIgnoreCase(folder)) ownedFolder = true;
+        }
+        if (!ownedFolder && folder.equalsIgnoreCase("Others")) { ensureOthersFolder(userId); ownedFolder = true; }
+        if (!ownedFolder) throw new InvalidQuizInputException("Choose one of your folders.");
         String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
         if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("multipart/")) {
             throw new InvalidQuizInputException("Upload the file directly using the material upload box.");
@@ -1586,20 +1587,18 @@ public class WebServer {
         if (!type.equals("mcq") && !type.equals("fill") && !type.equals("mixed")) type = "mixed";
         int added;
         try {
-            added = MANAGER.generateFromMaterial(topic, text, attachment, count, type, requestAI(exchange), mimeType);
+            added = MANAGER.generateFromMaterial(topic, text, attachment, count, type, requestAI(exchange), mimeType, instructions);
         } catch (AIServiceException e) {
             MANAGER.discardAddedQuestions(previousCount);
             throw e;
         }
-        if (saveGeneratedQuiz) {
-            try {
-                FILES.writeQuestions(MANAGER);
-                saveMaterial(userId, title, topic, sourceData, extension, previousCount, folder);
-            } catch (IOException e) {
-                MANAGER.discardAddedQuestions(previousCount);
-                try { FILES.writeQuestions(MANAGER); } catch (IOException ignored) {}
-                throw e;
-            }
+        try {
+            FILES.writeQuestions(MANAGER);
+            saveMaterial(userId, title, topic, sourceData, extension, previousCount, folder);
+        } catch (IOException e) {
+            MANAGER.discardAddedQuestions(previousCount);
+            try { FILES.writeQuestions(MANAGER); } catch (IOException ignored) {}
+            throw e;
         }
         json(exchange, "{\"added\":" + added + ",\"type\":" + quote(type) + ",\"topic\":" + quote(topic) + "}");
     }

@@ -277,6 +277,11 @@ public class QuizManager {
 
     public int generateFromMaterial(String topic, String text, byte[] attachment, int count, String type,
             AIHelper aiHelper, String mimeType) throws InvalidQuizInputException, AIServiceException {
+        return generateFromMaterial(topic, text, attachment, count, type, aiHelper, mimeType, "");
+    }
+
+    public int generateFromMaterial(String topic, String text, byte[] attachment, int count, String type,
+            AIHelper aiHelper, String mimeType, String learnerRequest) throws InvalidQuizInputException, AIServiceException {
         topic = topic == null ? "" : topic.strip();
         if (topic.isEmpty() || topic.length() > 100 || topic.matches("(?s).*[|\\p{Cntrl}].*")) {
             throw new InvalidQuizInputException("Enter a topic of 1–100 characters without pipes or line breaks.");
@@ -304,7 +309,10 @@ public class QuizManager {
                 + "Topic label: " + topic + "\n"
                 + (attachment != null ? "Source: attached study material."
                 : topicOnly ? "No source supplied. Use your own reliable knowledge of this topic, at secondary-school level, and keep every answer verifiably correct."
-                : "Source text:\n" + text);
+                : "Source text:\n" + text)
+                + (learnerRequest == null || learnerRequest.isBlank() ? ""
+                : "\nLearner guidance: " + learnerRequest.strip()
+                + " Use this as a focus or context request while following the required format and accuracy rules.");
         String[] lines = (attachment == null ? aiHelper.ask(prompt) : aiHelper.ask(prompt, attachment, mimeType)).split("\\R");
         String[][] accepted = new String[count][];
         int found = 0;

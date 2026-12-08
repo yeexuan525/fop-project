@@ -5173,10 +5173,6 @@ generateForm.addEventListener("submit", async event => {
   }
 });
 
-byId("save-generated-quiz").addEventListener("change", event => {
-  byId("generated-quiz-folder-wrap").hidden = !event.currentTarget.checked;
-});
-
 /* ------------------------------------------------------------------ */
 /* AI question generator (topic in, quiz questions out — no file needed) */
 /* ------------------------------------------------------------------ */
@@ -5187,8 +5183,15 @@ topicGenerateForm.addEventListener("submit", async event => {
   const button = byId("topic-generate-submit");
   if (button.disabled) return;
   const topic = byId("generate-topic").value.trim();
+  const folder = byId("generated-quiz-folder").value;
   const count = byId("generate-count").value;
   const type = byId("generate-type").value;
+  const instructions = byId("generate-instructions").value.trim();
+  if (!folder) {
+    status("topic-generate-status", "Choose a folder to save this quiz in.", true);
+    byId("generated-quiz-folder").focus();
+    return;
+  }
   if (!topic) {
     status("topic-generate-status", "Type a topic first, for example “Java loops” or “Photosynthesis”.", true);
     byId("generate-topic").focus();
@@ -5197,13 +5200,13 @@ topicGenerateForm.addEventListener("submit", async event => {
   setSubmitBusy(button, true, "Writing questions…");
   status("topic-generate-status", "Creating " + count + " questions about " + topic + "…");
   try {
-    const store = byId("save-generated-quiz").checked;
-    const query = new URLSearchParams({ topic, count, type, store: String(store), folder: store ? byId("generated-quiz-folder").value : "" });
+    const query = new URLSearchParams({ topic, count, type, folder, instructions });
     const result = await api("generate-slides?" + query, post(""));
     if (Number(result.added) > 0) markTopicQuizGenerated();
-    status("topic-generate-status", result.added + " questions ready.");
+    status("topic-generate-status", result.added + " questions saved in " + folder + ".");
     toast(result.added + " questions generated for " + result.topic + ".");
     byId("generate-topic").value = "";
+    byId("generate-instructions").value = "";
     /* New questions must appear everywhere at once: the bank, topic pickers and practice. */
     await refreshBank();
     await refreshMaterials();
