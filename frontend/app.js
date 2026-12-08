@@ -793,12 +793,12 @@ async function enterWorkspace(account, newSignup = false) {
   byId("profile-name").textContent = user.name;
   byId("profile-display-name").textContent = user.name;
   byId("profile-nickname").value = user.name;
-  byId("profile-username").textContent = "Username · " + (user.username || user.id.split("@")[0]);
   byId("profile-username-input").value = user.username || user.id.split("@")[0];
-  byId("profile-email").textContent = "Email · " + user.id;
+  byId("profile-email").textContent = user.id;
   let preset = "";
   try { preset = localStorage.getItem("scoreup-avatar-choice:" + user.id) || ""; } catch { /* use the saved photo */ }
   setAvatar(user.avatar, user.name, preset);
+  renderProfileRewards();
   byId("greeting").textContent = "Welcome, " + user.name;
   renderDailyStudyTime();
   ensureDailyCheckIn();
@@ -844,12 +844,18 @@ async function enterWorkspace(account, newSignup = false) {
 
 /** Applies a saved photo, ready-made emoji, or initial to the profile avatars. */
 function setAvatar(dataUrl, name = user?.name || "", preset = "") {
+  let frame = "default";
+  if (user) {
+    try { frame = localStorage.getItem("study-tutor-avatar-frame:" + user.id) || "default"; }
+    catch { /* Use the classic frame for this visit. */ }
+  }
   for (const avatar of [byId("avatar"), byId("profile-avatar-preview"), byId("profile-avatar-popover-image")]) {
     const photo = Boolean(dataUrl) && !preset;
     avatar.textContent = photo ? "" : (preset || Array.from(name.trim())[0]?.toUpperCase() || "?");
     avatar.style.backgroundImage = photo ? "url(\"" + dataUrl + "\")" : "";
     avatar.classList.toggle("has-photo", photo);
     avatar.classList.toggle("is-preset", Boolean(preset));
+    avatar.dataset.frame = frame;
   }
 }
 
@@ -928,13 +934,10 @@ function showProfileAvatarPopover(show) {
   profileAvatarPopover.hidden = !show;
   profileAvatarTrigger.setAttribute("aria-expanded", String(show));
 }
-profileAvatarHover.addEventListener("pointerenter", () => showProfileAvatarPopover(true));
-profileAvatarHover.addEventListener("pointerleave", () => showProfileAvatarPopover(false));
-profileAvatarHover.addEventListener("focusin", () => showProfileAvatarPopover(true));
 profileAvatarHover.addEventListener("focusout", event => {
   if (!profileAvatarHover.contains(event.relatedTarget)) showProfileAvatarPopover(false);
 });
-profileAvatarTrigger.addEventListener("click", () => showProfileAvatarPopover(true));
+profileAvatarTrigger.addEventListener("click", () => showProfileAvatarPopover(profileAvatarPopover.hidden));
 
 byId("signout").addEventListener("click", async () => {
   sessionAiCredentials = null;
@@ -969,43 +972,48 @@ document.querySelectorAll("[data-avatar]").forEach(button => button.addEventList
   setAvatar("", user.name, preset);
 }));
 
-byId("profile-name-form").addEventListener("submit", async event => {
+function syncProfileIdentity(resetInputs = true) {
+  byId("profile-name").textContent = user.name;
+  byId("greeting").textContent = "Welcome, " + user.name;
+  byId("profile-display-name").textContent = user.name;
+  byId("profile-email").textContent = user.id;
+  if (resetInputs) {
+    byId("profile-nickname").value = user.name;
+    byId("profile-username-input").value = user.username || user.id.split("@")[0];
+  }
+  let preset = "";
+  try { preset = localStorage.getItem("scoreup-avatar-choice:" + user.id) || ""; }
+  catch { /* Keep the current picture if browser storage is unavailable. */ }
+  setAvatar(user.avatar, user.name, preset);
+}
+
+byId("profile-details-form").addEventListener("submit", async event => {
   event.preventDefault();
   const nickname = byId("profile-nickname").value.trim();
-  if (!nickname) { byId("profile-nickname").focus(); return; }
-  try {
-    user = await api("profile-name", post(new URLSearchParams({ name: nickname })));
-    byId("profile-name").textContent = user.name;
-    byId("greeting").textContent = "Welcome, " + user.name;
-    byId("profile-display-name").textContent = user.name;
-    byId("profile-username").textContent = "Username · " + (user.username || user.id.split("@")[0]);
-    byId("profile-username-input").value = user.username || user.id.split("@")[0];
-    byId("profile-email").textContent = "Email · " + user.id;
-    let preset = "";
-    try { preset = localStorage.getItem("scoreup-avatar-choice:" + user.id) || ""; } catch { /* use the saved photo */ }
-    setAvatar(user.avatar, user.name, preset);
-    status("profile-name-status", "Nickname saved.");
-  } catch (error) { status("profile-name-status", error.message, true); }
-});
-
-byId("profile-username-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const input = byId("profile-username-input");
-  const username = input.value.trim();
-  if (!/^[A-Za-z0-9._-]{3,30}$/.test(username)) {
-    status("profile-username-status", "Use 3–30 letters, numbers, dots, underscores, or hyphens.", true);
-    input.focus();
+  const usernameInput = byId("profile-username-input");
+  const username = usernameInput.value.trim();
+  if (!nickname) {
+    status("profile-details-status", "Add a nickname to continue.", true);
+    byId("profile-nickname").focus();
     return;
   }
-  const button = event.currentTarget.querySelector("button.primary");
-  setSubmitBusy(button, true, "Saving…");
+  if (!/^[A-Za-z0-9._-]{3,30}$/.test(username)) {
+    status("profile-details-status", "Use 3–30 letters, numbers, dots, underscores, or hyphens for your username.", true);
+    usernameInput.focus();
+    return;
+  }
+  const saveButton = event.currentTarget.querySelector("button[type='submit']");
+  setSubmitBusy(saveButton, true, "Saving…");
   try {
-    user = await api("profile-username", post(new URLSearchParams({ username })));
-    byId("profile-username").textContent = "Username · " + user.username;
-    input.value = user.username;
-    status("profile-username-status", "Username saved.");
-  } catch (error) { status("profile-username-status", error.message, true); }
-  finally { setSubmitBusy(button, false); }
+    const currentUsername = user.username || user.id.split("@")[0];
+    if (username !== currentUsername) user = await api("profile-username", post(new URLSearchParams({ username })));
+    if (nickname !== user.name) user = await api("profile-name", post(new URLSearchParams({ name: nickname })));
+    syncProfileIdentity();
+    status("profile-details-status", "Profile saved.");
+  } catch (error) {
+    syncProfileIdentity(false);
+    status("profile-details-status", error.message, true);
+  } finally { setSubmitBusy(saveButton, false); }
 });
 
 byId("profile-ai-key-form").addEventListener("submit", event => {
@@ -3264,7 +3272,10 @@ function renderPetSceneNavigation(backgroundId) {
 
 /** Updates the home map markers and the unique prop for the selected place. */
 function renderPetHomeMap(locationId) {
+  const petName = readPetState().name;
   const selected = PET_LOCATIONS.find(item => item.id === locationId);
+  byId("pet-neighbourhood-eyebrow").textContent = petName.toUpperCase() + "'S NEIGHBOURHOOD";
+  byId("pet-home-map").setAttribute("aria-label", "Choose a place in " + petName + "'s home");
   for (const button of document.querySelectorAll("[data-pet-location]")) {
     const active = button.dataset.petLocation === (petTravel?.to || locationId);
     button.classList.toggle("is-active", active);
@@ -3272,14 +3283,18 @@ function renderPetHomeMap(locationId) {
     button.setAttribute("aria-pressed", String(active));
     const place = PET_LOCATIONS.find(item => item.id === button.dataset.petLocation);
     if (place) {
+      button.querySelector("strong").textContent = petLocationName(place, petName);
       button.style.left = (place.mapX / 600 * 100) + "%";
       button.style.top = (place.labelY / 270 * 100) + "%";
     }
   }
   byId("pet-location-current").textContent = petTravel
-    ? "Walking to " + (PET_LOCATIONS.find(item => item.id === petTravel.to)?.name || "next stop")
-    : selected ? selected.name : "Classic scenery";
-  byId("pet-location-description").textContent = selected ? selected.description : "Choose a place on the map to visit Pip's home.";
+    ? "Walking to " + petLocationName(PET_LOCATIONS.find(item => item.id === petTravel.to), petName)
+    : selected ? petLocationName(selected, petName) : "Classic scenery";
+  byId("pet-location-description").textContent = selected
+    ? (selected.id === "home" ? petName + "'s cosy home" : selected.description)
+    : "Choose a place on the map to visit " + petName + "'s home.";
+  byId("pet-home-place-name").textContent = petName + "'s Home";
   byId("pet-location-prop-description").textContent = selected ? selected.propDescription : "";
   const propButton = byId("pet-location-prop");
   propButton.hidden = !selected;
@@ -3293,6 +3308,11 @@ function renderPetHomeMap(locationId) {
     propButton.textContent = selected.propIcon + "  " + selected.prop;
     activityButton.textContent = selected.actionIcon + "  " + selected.actionLabel;
   }
+}
+
+function petLocationName(place, petName = readPetState().name) {
+  if (!place) return "next stop";
+  return place.id === "home" ? petName + "'s Home" : place.name;
 }
 
 const PET_MAP_ROUTES = [["home", "front-yard"], ["home", "back-garden"], ["back-garden", "pond"], ["back-garden", "orchard"]];
@@ -3370,7 +3390,7 @@ byId("pet-home-map").addEventListener("click", event => {
     distance += Math.hypot(b.mapX - a.mapX, b.mapY - a.mapY);
   }
   petTravel = { from, to: place.id, route, startedAt: performance.now(), duration: Math.max(850, distance * 5.2) };
-  byId("pet-location-current").textContent = "Walking to " + place.name;
+  byId("pet-location-current").textContent = "Walking to " + petLocationName(place, pet.name);
   renderPetHomeMap(pet.location);
 });
 byId("pet-classic-scenes-toggle").addEventListener("click", () => {
@@ -3756,7 +3776,7 @@ function drawPetHomeMapArt(time) {
       const pet = readPetState(); pet.location = destination;
       savePetState(pet); renderPet();
       const place = PET_LOCATIONS.find(item => item.id === destination);
-      petReact("We made it to " + place.name + "! 🐾");
+      petReact("We made it to " + petLocationName(place, pet.name) + "! 🐾");
     }
   } else {
     petMapWalking = false;
@@ -3904,7 +3924,7 @@ function petWanderMotion(time) {
     return { x: idleX + (fetchX - idleX) * activityBlend, walking: true, walkBlend: 1, hop: -Math.max(0, Math.sin(time / 360)) * 1.4 * activityBlend };
   }
   if (location === "home" && activity === "nap") return { x: 0, walking: false, hop: 0 };
-  if (location === "home") return { x: 0, walking: false, hop: 0 };
+  if (location === "home") return { x: Math.sin(time / 1450) * 12, walking: true, hop: 0 };
   if (location === "front-yard") return { x: Math.sin(time / 1300) * 7, walking: true, hop: 0 };
   if (location === "back-garden") return { x: Math.sin(time / 1700) * 5, walking: false, hop: -Math.max(0, Math.sin(time / 1500)) * 2 };
   if (location === "pond") return { x: Math.sin(time / 1800) * 3, walking: false, hop: Math.max(0, Math.sin(time / 1200)) * -3 };
@@ -4074,6 +4094,8 @@ function drawPixelRedPanda(context, time, scale = 1, isFloating = false) {
   if (isFloating) {
     wandering.x *= .35;
     wandering.walking = false;
+  } else {
+    wandering.x = Math.max(-13, Math.min(13, wandering.x));
   }
   const walkStep = (wandering.walking || petMapWalking) ? -Math.abs(Math.sin(time / 150)) * 1.7 * (wandering.walkBlend ?? 1) : 0;
   const sceneHop = wandering.hop || 0;
@@ -4191,7 +4213,7 @@ function drawPixelRedPanda(context, time, scale = 1, isFloating = false) {
   pixelRect(context, 63, 74, 5, 3, "#ff9bad");
   pixelRect(context, 99, 70, 5, 3, "#ff9bad");
   pixelRect(context, 97, 74, 5, 3, "#ff9bad");
-  const closedLeft = sleeping || floatingHovered || blink;
+  const closedLeft = sleeping || blink;
   const closedRight = sleeping || blink;
   if (closedLeft) pixelRect(context, 70, 65, 9, 2, "#653a38");
   else {
@@ -4667,8 +4689,6 @@ function renderAchievementRewards(data) {
   const achievementXp = definitions.filter(item => newlyEarned.includes(item.title))
     .reduce((total, item) => total + item.points, 0);
   if (achievementXp) addXp(achievementXp, false);
-  const points = totalXp();
-  byId("achievement-points").textContent = points;
   const host = byId("achievements");
   host.replaceChildren();
   const categories = [
@@ -4707,13 +4727,39 @@ function renderAchievementRewards(data) {
   for (const title of newlyEarned) {
     toast("Achievement unlocked: " + title + "!", "ok");
   }
+}
+
+function renderProfileRewards() {
+  if (!user) return;
+  const points = totalXp();
+  const level = Math.floor(points / 500) + 1;
+  const levelProgress = points % 500;
+  const progressPercent = Math.floor(levelProgress / 5);
+  const ranks = [
+    { level: 1, id: "study-sprout", title: "Study Sprout" },
+    { level: 3, id: "baby-boss", title: "Baby Boss" },
+    { level: 5, id: "note-ninja", title: "Note Ninja" },
+    { level: 10, id: "quiz-master", title: "Quiz Master" },
+    { level: 20, id: "exam-legend", title: "Exam Legend" }
+  ];
+  const earnedRanks = ranks.filter(rank => level >= rank.level);
+  const currentRank = earnedRanks[earnedRanks.length - 1] || ranks[0];
+  const nextRank = ranks.find(rank => rank.level > level);
+  byId("profile-level-badge").textContent = "Lv. " + level;
+  byId("profile-level-rank").textContent = currentRank.title;
+  byId("profile-level-xp").textContent = levelProgress + " / 500 XP · " + progressPercent + "%";
+  byId("profile-level-progress").value = levelProgress;
+  byId("profile-level-progress").setAttribute("aria-valuetext", levelProgress + " of 500 XP, " + progressPercent + " percent");
+  byId("profile-next-rank").textContent = nextRank
+    ? nextRank.title + " unlocks at Level " + nextRank.level + " · " + Math.max(0, (nextRank.level - 1) * 500 - points) + " XP to go."
+    : "You’ve reached the highest study rank. Keep earning XP to fill your next level.";
 
   const rewardThemes = [
-    { id: "default", label: "Default", points: 0 },
-    { id: "ocean", label: "Ocean", points: 40 },
-    { id: "violet", label: "Violet", points: 90 },
-    { id: "coral", label: "Coral", points: 140 },
-    { id: "forest", label: "Forest", points: 180 }
+    { id: "default", label: "Midnight glow", points: 0 },
+    { id: "ocean", label: "Ocean lights", points: 40 },
+    { id: "violet", label: "Violet dream", points: 90 },
+    { id: "coral", label: "Coral dusk", points: 140 },
+    { id: "forest", label: "Forest canopy", points: 180 }
   ];
   const select = byId("reward-theme");
   const saved = (() => { try { return localStorage.getItem("study-tutor-reward-theme:" + user.id) || "default"; } catch { return "default"; } })();
@@ -4725,54 +4771,74 @@ function renderAchievementRewards(data) {
     select.append(option);
   }
   select.value = rewardThemes.some(item => item.id === saved && points >= item.points) ? saved : "default";
-  document.documentElement.dataset.rewardTheme = select.value;
+  byId("profile-card").dataset.banner = select.value;
 
   const avatarFrames = [
-    { id: "default", label: "Classic", points: 0 },
-    { id: "halo", label: "Halo", points: 60 },
-    { id: "laurel", label: "Laurel", points: 130 },
-    { id: "star", label: "Star ring", points: 210 },
-    { id: "aurora", label: "Aurora", points: 270 }
+    { id: "default", label: "Classic", level: 1 },
+    { id: "zzz", label: "Sleepy Zzz", level: 2 },
+    { id: "santa", label: "Snow Day", level: 3 },
+    { id: "halo", label: "Halo Bloom", level: 5 },
+    { id: "aurora", label: "Aurora Spark", level: 10 },
+    { id: "star", label: "Exam Star", level: 20 }
   ];
   const frameSelect = byId("avatar-frame");
   const savedFrame = (() => { try { return localStorage.getItem("study-tutor-avatar-frame:" + user.id) || "default"; } catch { return "default"; } })();
   frameSelect.replaceChildren();
   for (const frame of avatarFrames) {
-    const option = element("option", frame.label + (frame.points ? " · " + frame.points + " XP" : ""));
+    const option = element("option", frame.label + (frame.level > 1 ? " · Lv. " + frame.level : ""));
     option.value = frame.id;
-    option.disabled = points < frame.points;
+    option.disabled = level < frame.level;
     frameSelect.append(option);
   }
-  frameSelect.value = avatarFrames.some(item => item.id === savedFrame && points >= item.points) ? savedFrame : "default";
-  byId("avatar").dataset.frame = frameSelect.value;
-  const nextTheme = rewardThemes.filter(item => item.points > points).sort((a, b) => a.points - b.points)[0];
-  const nextFrame = avatarFrames.filter(item => item.points > points).sort((a, b) => a.points - b.points)[0];
-  const nextRewardPoints = Math.min(nextTheme?.points ?? Infinity, nextFrame?.points ?? Infinity);
-  byId("reward-status").textContent = Number.isFinite(nextRewardPoints)
-    ? "Earn " + (nextRewardPoints - points) + " more XP to unlock a profile reward."
-    : "All profile themes and avatar frames are unlocked!";
+  const activeFrame = avatarFrames.find(item => item.id === savedFrame && level >= item.level)?.id || "default";
+  frameSelect.value = activeFrame;
+  for (const avatar of [byId("avatar"), byId("profile-avatar-preview"), byId("profile-avatar-popover-image")]) avatar.dataset.frame = activeFrame;
+
+  const titleSelect = byId("profile-title-select");
+  const savedTitle = (() => { try { return localStorage.getItem("scoreup-profile-title:" + user.id) || ""; } catch { return ""; } })();
+  titleSelect.replaceChildren();
+  for (const rank of ranks) {
+    const option = element("option", rank.title + " · Lv. " + rank.level);
+    option.value = rank.id;
+    option.disabled = level < rank.level;
+    titleSelect.append(option);
+  }
+  const activeTitle = ranks.find(rank => rank.id === savedTitle && level >= rank.level)?.id || currentRank.id;
+  titleSelect.value = activeTitle;
 }
 
-byId("apply-reward-theme").addEventListener("click", () => {
-  const option = byId("reward-theme").selectedOptions[0];
-  if (!option || option.disabled) { toast("Earn more study points to unlock that theme.", "error"); return; }
-  document.documentElement.dataset.rewardTheme = byId("reward-theme").value;
-  try { localStorage.setItem("study-tutor-reward-theme:" + user.id, byId("reward-theme").value); }
-  catch { /* The chosen theme remains active for this visit. */ }
-  toast("Profile theme updated.");
+const profileStyleDialog = byId("profile-style-dialog");
+byId("open-profile-style").addEventListener("click", () => profileStyleDialog.showModal());
+byId("close-profile-style").addEventListener("click", () => profileStyleDialog.close());
+profileStyleDialog.addEventListener("click", event => {
+  if (event.target === profileStyleDialog) profileStyleDialog.close();
 });
-
-byId("apply-avatar-frame").addEventListener("click", () => {
-  const option = byId("avatar-frame").selectedOptions[0];
-  if (!option || option.disabled) { toast("Earn more study points to unlock that frame.", "error"); return; }
-  byId("avatar").dataset.frame = byId("avatar-frame").value;
-  try { localStorage.setItem("study-tutor-avatar-frame:" + user.id, byId("avatar-frame").value); }
-  catch { /* The selected frame remains active for this visit. */ }
-  toast("Avatar frame updated.");
+byId("save-profile-style").addEventListener("click", () => {
+  const themeOption = byId("reward-theme").selectedOptions[0];
+  const frameOption = byId("avatar-frame").selectedOptions[0];
+  const titleOption = byId("profile-title-select").selectedOptions[0];
+  if (!themeOption || themeOption.disabled || !frameOption || frameOption.disabled || !titleOption || titleOption.disabled) {
+    toast("Reach the level or XP requirement to unlock that style.", "error");
+    return;
+  }
+  const theme = themeOption.value;
+  const frame = frameOption.value;
+  const titleId = titleOption.value;
+  try {
+    localStorage.setItem("study-tutor-reward-theme:" + user.id, theme);
+    localStorage.setItem("study-tutor-avatar-frame:" + user.id, frame);
+    localStorage.setItem("scoreup-profile-title:" + user.id, titleId);
+  } catch { /* Keep this selection active for the current visit. */ }
+  byId("profile-card").dataset.banner = theme;
+  for (const avatar of [byId("avatar"), byId("profile-avatar-preview"), byId("profile-avatar-popover-image")]) avatar.dataset.frame = frame;
+  profileStyleDialog.close();
+  toast("Profile style updated.");
 });
 
 function refreshAchievementDisplay() {
-  if (progress && user) renderAchievementRewards(progress);
+  if (!user) return;
+  if (progress) renderAchievementRewards(progress);
+  renderProfileRewards();
 }
 
 async function refreshProgress() {
@@ -4810,7 +4876,7 @@ async function refreshProgress() {
     }).catch(() => {});
   }
 
-  renderAchievementRewards(progress);
+  refreshAchievementDisplay();
 }
 
 function renderDashboardSpotlight() {
