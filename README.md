@@ -16,13 +16,16 @@ SCOREUP is a Java-backed study website for turning learning materials and topics
 - **Monthly study calendar** with editable events and reminders
 - **AI study support** and related YouTube video links
 
-## Preview
+## Screenshots
 
-The repository currently includes the SCOREUP brand mark:
-
-![SCOREUP brand mark](frontend/scoreup-mark.png)
-
-UI screenshots are not in the repository yet. Add captures under docs/screenshots when available, for example: login.png, dashboard-pet.png, quiz.png, and study-heatmap.png.
+<p align="center">
+  <img src="docs/screenshots/login.png" alt="SCOREUP sign-in screen" width="48%">
+  <img src="docs/screenshots/overview.png" alt="SCOREUP overview dashboard" width="48%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/pet-companion.png" alt="SCOREUP red panda pet companion" width="48%">
+  <img src="docs/screenshots/study-calendar.png" alt="SCOREUP monthly study calendar" width="48%">
+</p>
 
 ## Technology
 
@@ -38,6 +41,7 @@ UI screenshots are not in the repository yet. Add captures under docs/screenshot
     FOP/
     ├── src/fop/                 Java server, AI, quiz, user, and storage classes
     ├── frontend/                HTML, CSS, JavaScript, logo, and favicon
+    ├── docs/screenshots/         README screenshots of the website
     ├── materials/               Uploaded study files (runtime data; Git-ignored)
     ├── nbproject/               NetBeans project settings
     ├── build.xml                NetBeans Ant build
