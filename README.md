@@ -1,67 +1,128 @@
 # SCOREUP
 
-SCOREUP is a Java-backed website for practicing quizzes and planning exam revision. The Java server handles accounts, material processing, grading, and text-file persistence. The browser uses HTML, CSS, and JavaScript. The console app remains available.
+[Open the live demo](https://scoreup-jbzz.onrender.com/)
 
-The website includes a monthly study calendar for exams and study tasks, optional browser reminders while the website is open, a per-account profile picture, and ten achievement badges. Earned badges grant study points that unlock profile color themes.
+> Render’s free tier may take about 30–50 seconds to start the site on the first visit.
+
+SCOREUP is a Java-backed study website for turning learning materials and topics into quizzes, tracking revision, and building steady study habits.
+
+## Features
+
+- **AI quiz generation** from supported study files or a topic
+- **Materials library** with folders, topics, and saved uploads
+- **Interactive red panda companion** with happiness, coins, pet items, and XP-based levels
+- **Mistake Notebook** for reviewing questions answered incorrectly
+- **Study activity heatmap** and revision suggestions
+- **Monthly study calendar** with editable events and reminders
+- **AI study support** and related YouTube video links
+
+## Preview
+
+The repository currently includes the SCOREUP brand mark:
+
+![SCOREUP brand mark](frontend/scoreup-mark.png)
+
+UI screenshots are not in the repository yet. Add captures under docs/screenshots when available, for example: login.png, dashboard-pet.png, quiz.png, and study-heatmap.png.
+
+## Technology
+
+- **Backend:** Java 16-compatible code using the standard-library HTTP server
+- **Frontend:** HTML5, CSS3, and vanilla JavaScript
+- **AI providers:** Gemini API and ILMU API
+- **Password reset:** Gmail SMTP
+- **Deployment:** Docker on Render
+- **Persistence:** Plain-text data files and uploaded files
+
+## Project structure
+
+    FOP/
+    ├── src/fop/                 Java server, AI, quiz, user, and storage classes
+    ├── frontend/                HTML, CSS, JavaScript, logo, and favicon
+    ├── materials/               Uploaded study files (runtime data; Git-ignored)
+    ├── nbproject/               NetBeans project settings
+    ├── build.xml                NetBeans Ant build
+    ├── Dockerfile                Render container build and launch
+    ├── config.example.txt        Safe configuration template
+    └── *.txt                     Local account, quiz, progress, and settings data
+
+The main Java classes include WebServer.java for HTTP routes, QuizManager.java for quiz logic, AIHelper.java for provider requests, LearningMaterial.java for uploaded files, and FileManager.java for quiz data.
 
 ## Run locally
 
-From the project folder, use JDK 16 or newer. The project needs no external Java libraries.
+Open the project folder in NetBeans as an existing Java with Ant project and run the project. The local server uses port 8080 by default.
 
-```powershell
-javac --release 16 -encoding UTF-8 -d build/classes src/fop/*.java
-java -cp build/classes fop.WebServer
-```
+You can also compile and start it from PowerShell in the project folder. Use JDK 16 or newer:
 
-Open [http://localhost:8080](http://localhost:8080). If port 8080 is in use, run `java -cp build/classes fop.WebServer 8081` and open port 8081. For the console app, run `java -cp build/classes fop.ConsoleApp`. Run one program at a time against the same data directory.
+    javac --release 16 -encoding UTF-8 -d build/classes src/fop/*.java
+    java -cp build/classes fop.WebServer
 
-## Hosting one shared website
+Then open [http://localhost:8080](http://localhost:8080). If port 8080 is already in use, start the server with a different port:
 
-To let everyone use one site without entering their own AI key, deploy a single copy of this Java server. The server reads the hosting platform's `PORT` environment variable and listens for external web requests when `PORT` is set. Configure `AI_PROVIDER=GEMINI`, `GEMINI_API_KEY`, and `GEMINI_MODEL=gemini-3.5-flash-lite` as server-side environment variables/secrets; never add the key to frontend files. All users of that server share the provider's usage and quota. This project stores accounts, learning data, and uploaded materials in TXT files and the `materials/` folder under its working directory, so the host must provide persistent storage there or the data will be lost after restarts/redeploys.
+    java -cp build/classes fop.WebServer 8081
 
-Create an account with your email and an eight-character password, or sign in with an existing account ID. The two starter Java topics let you try timed or untimed quizzes, the heatmap, history, and the mistake notebook before configuring AI.
+For the console version, run fop.ConsoleApp from NetBeans or use:
 
-## Enable AI
+    java -cp build/classes fop.ConsoleApp
 
-AIHelper supports ILMU and Gemini. Copy `config.example.txt` to the ignored `config.txt`, then set the key for your selected provider. ILMU is the default. To use Gemini multimodal question generation for PDF/image uploads, set `AI_PROVIDER=GEMINI`, add `GEMINI_API_KEY`, and choose a Gemini model in `MODEL`. To use ILMU text generation, use `AI_PROVIDER=ILMU`, add `ILMU_API_KEY`, and choose an ILMU model. You may alternatively set `ILMU_API_KEY`, `GEMINI_API_KEY`, and `AI_PROVIDER` as server environment variables. Never commit `config.txt` or share a real key. See the [ILMU API extension](https://marketplace.visualstudio.com/items?itemName=slumberjer.ilmucode-vscode) for ILMU setup.
+Avoid running multiple server copies against the same data directory at the same time.
 
-Users can also set a personal key in **Profile → Use your own AI API key**. This key is kept in browser-tab memory, sent only with AI requests, and cleared on refresh, sign-out, provider change, or session expiry. It is not written to profile data, browser storage, project files, or AI logs. A deployed website should use HTTPS and a trusted server because the key passes through the SCOREUP Java backend before reaching the selected provider.
+## Configure the application
 
-For password reset emails, add `SMTP_USER` and `SMTP_APP_PASSWORD` to the same ignored `config.txt`. Use a Gmail account with two-step verification and its Google App Password; the app sends a short-lived reset code from that account. Google notes that App Passwords require 2-Step Verification and may be unavailable for some accounts. See [Google's App Password instructions](https://support.google.com/accounts/answer/185833). Never commit `config.txt` or share the App Password.
+### AI Configuration
 
-The Materials page opens YouTube search results for a saved topic or custom description in a new tab. This direct-link flow does not require a `YOUTUBE_API_KEY` and does not embed video results in the website.
+Copy config.example.txt to config.txt and add the key for the provider you want. Keep config.txt private; it is excluded from Git.
 
-Upload a PDF, DOCX, legacy PPT (.ppt), PPTX, TXT, PNG, JPG, or WebP file of up to 10 MB to your material library. Legacy .ppt files can be uploaded and stored, but their contents cannot be extracted for AI quiz generation; save them as PPTX first to generate questions. Java extracts document body and slide text from DOCX and PPTX files. Text-based materials work with either provider. Gemini can also receive PDF and image attachments directly; ILMU uses pasted/extracted text for those formats. Legacy .doc files are not accepted and should be converted before upload.
+- **Gemini:** Set AI_PROVIDER=GEMINI, GEMINI_API_KEY, and GEMINI_MODEL (or MODEL).
+- **ILMU:** Set AI_PROVIDER=ILMU, ILMU_API_KEY, and MODEL (or ILMU_MODEL).
 
-The app retains the generated questions in the shared question bank. Uploaded files are processed during generation. New accounts store salted password hashes. Existing accounts keep their original login behavior.
+You can also provide supported settings as server environment variables. Gemini can process PDF and image attachments directly. ILMU uses text prompts. Users may enter a personal AI key under Profile; it stays in browser-tab memory and is sent with AI requests. Use HTTPS on a trusted server.
+
+### Password Reset (SMTP)
+
+To send password reset codes, set SMTP_USER and SMTP_APP_PASSWORD in config.txt or as environment variables. Use a Gmail account with two-step verification and a Google App Password. See [Google’s App Password instructions](https://support.google.com/accounts/answer/185833). Never commit the credentials.
+
+### Supported File Uploads
+
+SCOREUP accepts PDF, DOCX, PPT, PPTX, TXT, PNG, JPG, JPEG, and WebP files up to 10 MB.
+
+DOCX and PPTX text is extracted by Java. Gemini can receive PDF and image attachments directly; ILMU uses extracted or pasted text. Legacy PPT files can be stored, but their contents are not extracted for AI quiz generation. Convert legacy PPT files to PPTX first. Legacy DOC files are not supported.
+
+## Deploy on Render
+
+The root Dockerfile compiles the Java source with Java 16 compatibility and runs the HTTP server. Create a Render Web Service from the repository using Docker.
+
+Set the AI and SMTP credentials as Render environment variables or secrets. Render provides PORT to the server. Attach a persistent disk and set SCOREUP_DATA_DIR to its mount path, such as /var/data, so user accounts, quiz records, and uploaded materials survive restarts and redeploys.
+
+A shared deployment uses the server’s AI provider configuration and quota. Do not put API keys in frontend files or commit config.txt.
 
 ## Data files
 
-- `users.txt` stores account email, nickname, password representation, and username. Older three-field records still load with the email prefix as their initial username.
-- `questions.txt` stores the existing pipe-delimited multiple-choice and fill-in-the-blank records.
-- `results.txt` stores the existing attempt ID, account, topic, score, and available marks. New attempts may append Base64 fields for the question, submitted answer, and expected answer of each mistake. Older attempts contribute to the heatmap and history.
-- `favorites.txt` stores one `userId|questionId` pair per saved question.
-- `materials.txt` stores each user's uploaded material details and generated question IDs; uploaded originals are stored in the ignored `materials/` folder.
-- `folders.txt` stores each user's material folder names.
-- `ai_chats.txt` stores tutor questions and replies, with the text encoded in Base64.
-- `schedule.txt` stores each student's calendar events, including event type, date, time, notes, and reminder interval.
-- `avatars.txt` stores profile pictures as Base64 text records. Both files are ignored by Git because they may contain private student information.
-- `study_report.txt` is produced when a user exports their study report.
+The application uses plain-text files for persistent records. Locally they are stored in the project data directory; on Render, point SCOREUP_DATA_DIR at persistent storage.
 
-Some browser-only settings and progress (such as theme/sidebar preferences, avatar presets, topic colors, pet state, XP/tasks, and online-time totals) are currently stored in `localStorage`, not in Java TXT files. They persist in that browser for that account and are not shared with another browser/device. If the assignment requires every piece of application data to be stored in TXT files, this remains a compliance gap to address; the Java account, quiz, attempt, material, schedule, and avatar data use the text-file storage described above.
+- **users.txt:** account email, nickname, username, and password representation
+- **questions.txt:** generated and saved multiple-choice or fill-in-the-blank questions
+- **results.txt:** quiz attempt scores and saved mistake details
+- **favorites.txt:** saved question IDs by user
+- **materials.txt:** uploaded material metadata and related question IDs
+- **folders.txt:** user material folders
+- **ai_chats.txt:** AI Tutor conversation records
+- **schedule.txt:** calendar events, times, and reminders
+- **avatars.txt:** profile image records
+- **ai_log.txt:** successful AI prompts and replies
+- **study_report.txt:** generated when a user exports a study report
+- **materials/:** uploaded source files
 
-The heatmap uses total earned marks divided by total available marks per topic. Revision suggestions rank topics from lowest to highest. Quick review gives five minutes for up to five questions on the lowest-scoring topic, with previously missed questions first when they are still in the bank.
+The application also keeps some browser-specific preferences and progress in localStorage, including theme, pet state, XP/task state, and online-time totals. These stay in that browser and are not shared across devices.
 
-## NetBeans
+Sensitive runtime files, uploaded materials, and config.txt are excluded by .gitignore.
 
-Open this folder in NetBeans as an existing Java with Ant project. The included nbproject and build.xml configure Java 16. Run Project starts fop.WebServer. To demonstrate the required Scanner menu, right-click src/fop/ConsoleApp.java and choose Run File. Copy config.example.txt to the ignored config.txt in the project folder and add your ILMU API key locally.
+## Team and course
 
-## Text file formats
+**WIX1002 Fundamentals of Programming — Universiti Malaya**
 
-- users.txt: userId|name|password|username. Older three-field records still load with their email prefix as the initial username. New accounts store a salted password hash.
-- questions.txt: MCQ|id|topic|prompt|optionA|optionB|optionC|optionD|correctLetter, or FILL|id|topic|prompt|answer.
-- results.txt: attemptId|userId|topic|score|totalMarks followed by groups of Base64(prompt)|Base64(answer)|Base64(expectedAnswer) for each mistake. Old five-field records still load.
-- study_report.txt: exported personal progress report.
-- ai_log.txt: successful AI prompts and replies shown to users.
-- schedule.txt: eventId|userId|Base64(title)|Base64(notes)|YYYY-MM-DD|HH:mm|exam-or-study|reminderMinutes.
-- avatars.txt: userId|image/png-or-image/jpeg-or-image/webp|Base64(image bytes).
+| Team role | Contribution |
+| --- | --- |
+| Member 1 | Project introduction and system architecture |
+| Member 2 | Core Java logic and business rules |
+| Member 3 | AI feature and frontend–backend integration |
+| Member 4 | Exception handling and file I/O |
